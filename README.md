@@ -2,17 +2,30 @@
 
 个人实体藏品云书房，用于手机查重、版本管理、亲签归档和选择性展示。
 
-当前处于 M0 项目初始化阶段。业务应用、数据库和云端部署尚未交付。
+M0 已搭建 Vite + React 前端与 Hono 健康检查。当前仅展示公开馆藏空状态，管理入口默认关闭。
 
-[协作与提交规范](CONTRIBUTING.md)
+[协作与提交规范](CONTRIBUTING.md) · [手机预览](docs/previews/empty-mobile.png)
 
-## 本地检查
+## 本地运行
 
-在开发分支的 worktree 根目录运行。需要 Git 和 Bash，无需云端凭证。
+请使用 Node.js 22.19 以上的 22.x LTS 版本和 npm，在 worktree 根目录运行。无需云端凭证，开发与测试仅使用虚构数据。
+
+```sh
+npm ci --ignore-scripts
+npm run dev
+```
+
+根据终端输出打开本地地址。开发与预览模式同源提供 `GET /api/health`，正常返回 `{"status":"ok"}`。未知 API 返回 JSON 404，管理页面和接口返回 403。
+
+## 验证与构建
 
 ```sh
 bash scripts/test-workflow.sh
 bash scripts/check-workflow.sh
+npm run lint
+npm test
+npm run build
+npm run preview
 ```
 
-第二条命令默认检查当前分支相对于 `origin/master` 的提交和差异。开发与测试仅使用虚构数据。
+提交规范检查默认比较当前分支与 `origin/master`。构建会先执行 `npm run typecheck`，再将前端输出至 `dist/`。Hono 入口为 `src/server/app.ts`，生产环境需要额外配置服务端路由。
