@@ -40,6 +40,75 @@ main:has(.bookshelf) {
   gap: 0.3rem;
   font-weight: 600;
 }
+.book-search {
+  display: flex;
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  margin-bottom: 1rem;
+  padding-left: 0.85rem;
+  color: var(--soft);
+}
+.book-search:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.book-search input {
+  font:
+    16px / 1.5 system-ui,
+    sans-serif;
+  color: var(--ink);
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 0.7rem;
+  appearance: none;
+  background: transparent;
+  outline: none;
+  border: none;
+}
+.book-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.book-search button {
+  font-size: 22px;
+}
+.book-code {
+  font-variant-numeric: tabular-nums;
+}
+.match-heading {
+  font-size: 15px;
+  color: var(--accent);
+  margin: 1rem 0 0;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+.match-heading small {
+  color: var(--soft);
+  font:
+    13px / 1.4 system-ui,
+    sans-serif;
+  letter-spacing: 0.03em;
+}
+.match-heading::before {
+  content: "";
+  height: 0.9em;
+  width: 3px;
+  background: currentColor;
+}
+.shelf-more {
+  margin: 1rem auto;
+  color: var(--accent);
+}
+.search-count {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
 .book-tabs {
   border-bottom: 1px solid var(--rule);
   justify-content: flex-start;
@@ -78,14 +147,27 @@ main:has(.bookshelf) {
   padding: 0;
   margin: 0;
 }
-.book-list button {
+.book-list li {
+  position: relative;
+  border-bottom: 1px solid var(--rule);
+}
+.book-list .receive {
+  position: absolute;
+  right: 0;
+  top: calc(50% - 6px);
+  color: var(--accent);
+  padding: 0;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.book-entry {
   width: 100%;
   padding: 1.3rem 0;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   text-align: left;
   gap: 1.15rem;
-  border-bottom: 1px solid var(--rule);
 }
 .binding {
   display: grid;
@@ -138,8 +220,13 @@ main:has(.bookshelf) {
   color: var(--accent);
 }
 .book-state {
+  min-width: 44px;
+  text-align: right;
   font-size: 13px;
   color: var(--soft);
+}
+.book-list li:has(.receive) .book-state {
+  transform: translateY(-13px);
 }
 .book-state[data-state="owned"] {
   color: var(--ink);
@@ -147,7 +234,7 @@ main:has(.bookshelf) {
 .book-state[data-state="preorder"] {
   color: var(--accent);
 }
-.shelf-message:not(:empty) {
+.shelf-message:has(p) {
   padding-top: 1rem;
 }
 .bookshelf button:hover {
@@ -228,7 +315,7 @@ main:has(.bookshelf) {
 .book-actions .danger {
   margin-right: auto;
 }
-.book-list button:hover strong {
+.book-entry:hover strong {
   color: var(--accent);
 }
 @media (max-width: 560px) {
@@ -236,7 +323,7 @@ main:has(.bookshelf) {
     gap: 0;
     justify-content: space-between;
   }
-  .book-list button {
+  .book-entry {
     gap: 0.85rem;
     padding-block: 1rem;
   }
@@ -264,5 +351,14 @@ main:has(.bookshelf) {
   }
   .bookshelf .primary {
     padding-inline: 0.8rem;
+  }
+}
+@media (max-width: 460px) {
+  .book-tabs button {
+    flex-direction: column;
+    gap: 2px;
+  }
+  .book-tabs {
+    justify-content: space-around;
   }
 }

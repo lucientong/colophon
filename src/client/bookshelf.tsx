@@ -1,9 +1,57 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { type Book, type BookStatus, bookStatuses } from "../shared/books.ts";
-import { requestBooks, type Session, statusNames } from "./books.ts";
+import { createBookSearch } from "../shared/search.ts";
+import { groupMatches, indexBooks, requestBooks, type Session, statusNames } from "./books.ts";
 import { BookEditor, type Selection } from "./editor.tsx";
 import study from "./study.svg";
 import "./books.css";
+
+const batchSize = 40;
+type Filter = BookStatus | "all";
+type Index = { search: ReturnType<typeof createBookSearch> };
+
+function BookRow({ book, select }: { book: Book; select: (selection: Selection) => void }) {
+  const canReceive = book.status !== "owned" && book.visibility === "private";
+  return (
+    <li>
+      <button type="button" className="book-entry" onClick={() => select({ mode: "edit", book })}>
+        <span className="binding" aria-hidden="true" data-shade={book.title.charCodeAt(0) % 4}>
+          {Array.from(book.title).slice(0, 4).join("")}
+        </span>
+        <span className="book-info">
+          <strong>{book.title}</strong>
+          <span>
+            {[book.creator, book.publisher_or_label, book.release_year].filter(Boolean).join(" · ")}
+          </span>
+          <span>
+            {[book.region, book.edition_note, book.shelf_location].filter(Boolean).join(" · ")}
+          </span>
+          {book.identifier_value && <span className="book-code">{book.identifier_value}</span>}
+          <span className="copy-label">
+            <span>#{book.id.slice(-6)}</span>
+            {book.signer_names.length > 0 && (
+              <span className="signed">亲签　{book.signer_names.join("、")}</span>
+            )}
+            {book.visibility === "public" && <span>公开</span>}
+          </span>
+        </span>
+        <span className="book-state" data-state={book.status}>
+          {statusNames[book.status]}
+        </span>
+      </button>
+      {canReceive && (
+        <button
+          className="receive"
+          type="button"
+          aria-label={`将《${book.title}》#${book.id.slice(-6)} 转入库`}
+          onClick={() => select({ mode: "edit", book, receive: true })}
+        >
+          转入库
+        </button>
+      )}
+    </li>
+  );
+}
 
 export default function Bookshelf({
   session,
@@ -14,15 +62,32 @@ export default function Bookshelf({
   onExpire: () => void;
   signOut: () => void;
 }) {
-  const [items, setItems] = useState<Book[]>();
+  const [index, setIndex] = useState<Index>();
   const [failed, setFailed] = useState(false);
-
-  const [filter, setFilter] = useState<BookStatus | "all">("all");
+  const [offline, setOffline] = useState(!navigator.onLine);
+  const [query, setQuery] = useState("");
+  const searchField = useRef<HTMLInputElement>(null);
+  const [limit, setLimit] = useState(batchSize);
+  const [filter, setFilter] = useState<Filter>("all");
   const [selection, select] = useState<Selection>();
   const [message, announce] = useState("");
 
   useEffect(() => {
-    if (items || failed) return;
+    function connectionChanged() {
+      setOffline(!navigator.onLine);
+      setIndex(undefined);
+      setFailed(false);
+    }
+    window.addEventListener("offline", connectionChanged);
+    window.addEventListener("online", connectionChanged);
+    return () => {
+      window.removeEventListener("offline", connectionChanged);
+      window.removeEventListener("online", connectionChanged);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (index || failed || offline) return;
     let ignore = false;
     async function load() {
       try {
@@ -31,8 +96,7 @@ export default function Bookshelf({
         if (response.status === 403 || response.status === 401) return onExpire();
         if (!response.ok) throw new Error();
         const result = await response.json();
-        if (!Array.isArray(result.items)) throw new Error();
-        if (!ignore) setItems(result.items);
+        if (!ignore) setIndex({ search: createBookSearch(indexBooks(result.items)) });
       } catch {
         if (!ignore && !session.signal.aborted) setFailed(true);
       }
@@ -41,12 +105,13 @@ export default function Bookshelf({
     return () => {
       ignore = true;
     };
-  }, [session, onExpire, items, failed]);
+  }, [session, onExpire, index, failed, offline]);
 
   function refresh() {
     select(undefined);
-    setItems(undefined);
+    setIndex(undefined);
     setFailed(false);
+    setLimit(batchSize);
   }
 
   function saved(book: Book | null) {
@@ -56,7 +121,39 @@ export default function Bookshelf({
     window.scrollTo(0, 0);
   }
 
-  const shown = filter === "all" ? items : items?.filter((b) => b.status === filter);
+  function changeFilter(value: Filter) {
+    setFilter(value);
+    setLimit(batchSize);
+    announce("");
+  }
+
+  function changeQuery(value: string) {
+    setQuery(value);
+    changeFilter("all");
+  }
+
+  const matches = useMemo(() => {
+    if (!index) return;
+    try {
+      const results = index.search(query);
+      return { results, groups: groupMatches(results, query) };
+    } catch {
+      return;
+    }
+  }, [index, query]);
+  const results = matches?.results;
+  const unavailable = failed || (index && !results);
+  const count = (books: Book[], value: Filter) =>
+    value === "all" ? books.length : books.filter((book) => book.status === value).length;
+  const total = results && count(results, filter);
+  let remaining = limit;
+  const groups = matches?.groups.map(({ heading, books }) => {
+    const visible = filter === "all" ? books : books.filter((book) => book.status === filter);
+    const page = visible.slice(0, remaining);
+    remaining -= page.length;
+    return { heading, page, owned: count(books, "owned") };
+  });
+
   return (
     <section className="bookshelf">
       <div className="owner">
@@ -69,89 +166,136 @@ export default function Bookshelf({
         <h1>我的藏书</h1>
         <button
           type="button"
-          disabled={!items}
+          disabled={!results}
           className="primary"
           onClick={() => select({ mode: "new" })}
         >
           <span aria-hidden="true">＋</span> 登记新书
         </button>
       </div>
-      {items && (
+      <search className="book-search">
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          aria-hidden="true"
+        >
+          <circle cx="10" cy="10" r="7" />
+          <path d="m15 15 6 6" />
+        </svg>
+        <input
+          ref={searchField}
+          type="search"
+          autoComplete="off"
+          spellCheck={false}
+          aria-label="查找藏书"
+          placeholder="书名、作者、ISBN 或签名人"
+          value={query}
+          onChange={(event) => changeQuery(event.target.value)}
+        />
+        {query && (
+          <button
+            type="button"
+            aria-label="清除搜索"
+            onClick={() => {
+              changeQuery("");
+              searchField.current?.focus();
+            }}
+          >
+            ×
+          </button>
+        )}
+      </search>
+      {results && (
         <div className="book-tabs">
           {(["all", ...bookStatuses] as const).map((value) => (
             <button
               type="button"
               key={value}
               aria-pressed={filter === value}
-              onClick={() => {
-                setFilter(value);
-                announce("");
-              }}
+              onClick={() => changeFilter(value)}
             >
               {value === "all" ? "全部" : statusNames[value]}
-              <small>
-                {value === "all" ? items.length : items.filter((b) => b.status === value).length}
-              </small>
+              <small>{count(results, value)}</small>
             </button>
           ))}
         </div>
       )}
       <div role="status" className="shelf-message">
         {message}
+        {offline ? (
+          <p>网络已断开，暂时无法查重。恢复连接后将重新加载。</p>
+        ) : unavailable ? (
+          <p>藏书索引不可用，暂时无法查重。</p>
+        ) : total === undefined ? (
+          <p>正在读取藏书…</p>
+        ) : (
+          query.trim() && <span className="search-count">找到 {total} 条匹配记录</span>
+        )}
       </div>
-      {failed ? (
-        <div className="book-empty">
-          <p>暂时无法读取藏书，请检查网络。</p>
-          <button type="button" onClick={refresh}>
-            重新加载
-          </button>
-        </div>
-      ) : !shown ? (
-        <p>正在读取藏书…</p>
-      ) : shown.length === 0 ? (
-        <div className="book-empty">
-          <img className="study" src={study} alt="" width={560} height={308} />
-          <h2>{items?.length ? "这一栏暂时是空的" : "登记你的第一本藏书"}</h2>
-          <p>新书默认收入私密收藏，仅馆主可见。</p>
-        </div>
-      ) : (
-        <ul className="book-list">
-          {shown.map((b) => (
-            <li key={b.id}>
+      {unavailable && (
+        <button className="shelf-more" type="button" onClick={refresh}>
+          重新加载
+        </button>
+      )}
+      {total !== undefined &&
+        (total === 0 ? (
+          <div className="book-empty">
+            {filter !== "all" ? (
+              <>
+                <h2>这一栏没有匹配记录</h2>
+                <button type="button" onClick={() => changeFilter("all")}>
+                  查看全部状态
+                </button>
+              </>
+            ) : query.trim() ? (
+              <>
+                <h2>未找到匹配记录</h2>
+                <p>试试其他书名、别名或条形码。</p>
+              </>
+            ) : (
+              <>
+                <img className="study" src={study} alt="" width={560} height={308} />
+                <h2>登记你的第一本藏书</h2>
+                <p>新书默认收入私密收藏，仅馆主可见。</p>
+              </>
+            )}
+          </div>
+        ) : (
+          <>
+            {groups?.map(({ heading, page, owned }) => {
+              return (
+                page.length > 0 && (
+                  <div key={heading}>
+                    {heading && (
+                      <h2 className="match-heading">
+                        {heading}
+                        <small>已入库 {owned} 本</small>
+                      </h2>
+                    )}
+                    <ul className="book-list">
+                      {page.map((book) => (
+                        <BookRow key={book.id} book={book} select={select} />
+                      ))}
+                    </ul>
+                  </div>
+                )
+              );
+            })}
+            {total > limit && (
               <button
                 type="button"
-                onClick={() => {
-                  announce("");
-                  select({ mode: "edit", book: b });
-                }}
+                className="shelf-more"
+                onClick={() => setLimit(limit + batchSize)}
               >
-                <span className="binding" aria-hidden="true" data-shade={b.title.charCodeAt(0) % 4}>
-                  {Array.from(b.title).slice(0, 4).join("")}
-                </span>
-                <span className="book-info">
-                  <strong>{b.title}</strong>
-                  <span>
-                    {[b.creator, b.publisher_or_label, b.release_year].filter(Boolean).join(" · ")}
-                  </span>
-                  <span>
-                    {[b.region, b.edition_note, b.shelf_location].filter(Boolean).join(" · ")}
-                  </span>
-                  <span className="copy-label">
-                    <span>#{b.id.slice(-6)}</span>
-                    {b.signer_names.length > 0 && (
-                      <span className="signed">亲签　{b.signer_names.join("、")}</span>
-                    )}
-                    {b.visibility === "public" && <span>公开</span>}
-                  </span>
-                </span>
-                <span className="book-state" data-state={b.status}>
-                  {statusNames[b.status]}
-                </span>
+                显示更多（还有 {total - limit} 本）
               </button>
-            </li>
-          ))}
-        </ul>
-      )}
+            )}
+          </>
+        ))}
       {selection && (
         <BookEditor
           key={selection.mode}

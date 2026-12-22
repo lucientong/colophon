@@ -27,6 +27,7 @@ async function input(c: Context<Env>) {
   const values: Record<string, Value> = {};
   let revision: number | undefined;
   let signer: string | null | undefined;
+  let aliases: string | null | undefined;
   const method = c.req.method;
 
   for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
@@ -55,6 +56,7 @@ async function input(c: Context<Env>) {
       const text = value?.trim() || null;
       if (key === "title" && !text) return;
       if (key === "signer_name") signer = text;
+      else if (key === "aliases") aliases = text;
       else values[key] = text;
       if (key === "identifier_value") {
         const code = text ? parseIdentifier(text) : null;
@@ -66,8 +68,14 @@ async function input(c: Context<Env>) {
 
   if (method === "POST" && !values.title) return;
   if (method !== "POST" && !revision) return;
-  if (method === "PATCH" && signer === undefined && !Object.keys(values).length) return;
-  return { values, revision, signer };
+  if (
+    method === "PATCH" &&
+    signer === undefined &&
+    aliases === undefined &&
+    !Object.keys(values).length
+  )
+    return;
+  return { values, revision, signer, aliases };
 }
 
 // The quick editor owns only its single, private M1 signature. Never rewrite a
@@ -80,44 +88,67 @@ const editable = `NOT EXISTS (
   )
 )`;
 const hasImages = "EXISTS (SELECT 1 FROM item_images p WHERE p.item_id = i.id)";
-const select = `SELECT i.id, i.media_type, i.visibility, i.revision, i.title, i.original_title,
+const inscriptionColumn = `(SELECT json_group_array(s.inscription) FROM signatures s
+  WHERE s.item_id=i.id AND s.inscription IS NOT NULL AND trim(s.inscription) <> '') AS inscriptions_json,`;
+
+function select(index = false) {
+  return `SELECT i.id, i.media_type, i.visibility, i.revision, i.title, i.original_title,
+  CASE WHEN json_type(i.extra_metadata, '$.aliases')='text'
+    THEN json_extract(i.extra_metadata, '$.aliases') END AS alias_text,
+  ${index ? inscriptionColumn : ""}
   i.creator, i.publisher_or_label, i.region, i.language, i.release_year, i.edition_note,
   i.identifier_value, i.identifier_norm, i.identifier_type, i.notes, i.shelf_location,
   i.status, i.created_at, i.updated_at, ${hasImages} AS has_images,
   (i.visibility='private' AND ${editable}) AS signer_editable,
   (SELECT json_group_array(s.signer_name) FROM signatures s WHERE s.item_id=i.id) AS names
   FROM items i WHERE i.media_type='book'`;
-
-function detail(db: Store, id: string) {
-  return db.prepare(`${select} AND i.id=?`).bind(id);
 }
 
-type Row = Omit<Book, "signer_editable" | "signer_name" | "signer_names"> & {
+function detail(db: Store, id: string) {
+  return db.prepare(`${select()} AND i.id=?`).bind(id);
+}
+
+type Row = Omit<
+  Book,
+  "signer_editable" | "signer_name" | "signer_names" | "aliases" | "inscriptions"
+> & {
+  alias_text: string | null;
+  inscriptions_json?: string;
   names: string;
   signer_editable: number;
   has_images: number;
 };
 
 function book(row: unknown): Book {
-  const { names, signer_editable, has_images: _hasImages, ...fields } = row as Row;
+  const {
+    names,
+    signer_editable,
+    has_images: _hasImages,
+    alias_text,
+    inscriptions_json,
+    ...fields
+  } = row as Row;
+  const inscriptions: string[] = inscriptions_json ? JSON.parse(inscriptions_json) : [];
   const signer_names: string[] = JSON.parse(names);
   return {
     ...fields,
+    ...(alias_text && { aliases: alias_text }),
+    ...(inscriptions.length > 0 && { inscriptions }),
     signer_editable: !!signer_editable,
     signer_names,
     signer_name: signer_names[0] ?? null,
   };
 }
 
-async function list(c: Context<Env>) {
+async function list(c: Context<Env>, index = false) {
   const { results } = await c.env.DB.prepare(
-    `${select} ORDER BY i.created_at DESC, i.rowid DESC`,
+    `${select(index)} ORDER BY i.created_at DESC, i.rowid DESC`,
   ).all();
   return c.json({ items: results.map(book) });
 }
 
-books.get("/items", list);
-books.get("/index", list);
+books.get("/items", (c) => list(c));
+books.get("/index", (c) => list(c, true));
 books.get("/items/:id", async (c) => {
   const row = (await detail(c.env.DB, c.req.param("id")).all()).results[0];
   return row ? c.json({ item: book(row) }) : c.json({ error: "not_found" }, 404);
@@ -128,6 +159,7 @@ books.post("/items", limit, async (c) => {
   if (!data) return c.json({ error: "invalid_input" }, 400);
   const db = c.env.DB;
   const id = crypto.randomUUID();
+  if (data.aliases) data.values.extra_metadata = JSON.stringify({ aliases: data.aliases });
   const keys = Object.keys(data.values);
   const batch = [
     db
@@ -151,10 +183,14 @@ async function edit(c: Context<Env, "/items/:id">) {
   if (!data?.revision) return c.json({ error: "invalid_input" }, 400);
   const db = c.env.DB;
   const id = c.req.param("id");
-  const { signer, values, revision } = data;
+  const { signer, values, revision, aliases } = data;
   const remove = c.req.method === "DELETE";
   const batch: Statement[] = [];
+  // Only claim a missing or text-valued key. Imported structured aliases belong
+  // to the source archive, including when the quick editor sends a blank field.
+  const canSetAliases = "COALESCE(json_type(i.extra_metadata, '$.aliases'),'text')='text'";
   const guard = `i.id = ? AND i.media_type='book' AND i.visibility='private' AND i.revision=?
+    ${aliases ? `AND ${canSetAliases}` : ""}
     ${remove || signer !== undefined ? `AND ${editable}` : ""}`;
   // In the same batch, guard every write independently. A no-op SQL statement
   // does not abort a D1 batch. Only the last write advances the item version.
@@ -183,11 +219,19 @@ async function edit(c: Context<Env, "/items/:id">) {
       );
     }
     const assignments = Object.keys(values).map((key) => `${key}=?`);
+    const args = Object.values(values);
+    if (aliases) {
+      assignments.push("extra_metadata=json_set(extra_metadata, '$.aliases', ?)");
+      args.push(aliases);
+    } else if (aliases === null) {
+      assignments.push(`extra_metadata=CASE WHEN json_type(extra_metadata,'$.aliases')='text'
+        THEN json_remove(extra_metadata,'$.aliases') ELSE extra_metadata END`);
+    }
     assignments.push("revision=revision+1", "updated_at=CURRENT_TIMESTAMP");
     batch.push(
       db
         .prepare(`UPDATE items AS i SET ${assignments.join(",")} WHERE ${guard} RETURNING id`)
-        .bind(...Object.values(values), id, revision),
+        .bind(...args, id, revision),
     );
   }
   batch.push(detail(db, id));
@@ -198,6 +242,8 @@ async function edit(c: Context<Env, "/items/:id">) {
   if (!row) return c.json({ error: "not_found" }, 404);
   if (row.visibility === "public") return c.json({ error: "public_item" }, 409);
   if (row.revision !== revision) return c.json({ error: "revision_conflict" }, 409);
+  if (aliases && (signer === undefined || row.signer_editable))
+    return c.json({ error: "metadata_conflict" }, 409);
   return c.json({ error: row.has_images && remove ? "image_conflict" : "signature_conflict" }, 409);
 }
 
