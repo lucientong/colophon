@@ -23,13 +23,13 @@
 
 ## 启用前
 
-在书房主机上用同一个自托管 Access 应用仅保护 `/admin` 和 `/api/admin`，限定单一馆主。两个根路径使用同一 `ACCESS_AUD`。按 [Access 路径匹配规则](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/)检查子路径继承和更具体规则，不能只填带 `/*` 的通配路径而漏掉根路径。不要对整台 Worker、整个站点或全部 API 要求登录。
+[藏印书房](https://colophon.dkbirdo.com) 与旧 `workers.dev` 主机沿用同一个自托管 Access 应用、原馆主规则和同一 `ACCESS_AUD`。两边均保护 `/admin`、`/api/admin` 及其全部子路径。按 [Access 路径匹配规则](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/)检查子路径继承和更具体规则，不能只填带 `/*` 的通配路径而漏掉根路径。不要对整台 Worker、整个站点或全部 API 要求登录。
 
-预览时可使用一个获准的 `workers.dev` 主机。先验证目标主机与 Worker 路由的兼容性，确认 [Workers 的按路径保护方式](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)可用。所有 API 和管理路由都要先经过 Worker 再处理静态回退。按[预览部署流程](preview.md#手动部署隔离预览)启用唯一入口，切换至自有域名时关闭默认地址。始终禁用版本 URL 和额外预览别名。即使请求携带有效令牌，非 `ADMIN_ORIGIN` 主机访问管理路径也应被拒绝。
+旧主机保留路径保护，但入口保持关闭。所有 API 和管理路由都要先经过 Worker 再处理静态回退。按[预览部署流程](preview.md#手动部署隔离预览)核对唯一入口，禁用版本 URL 和额外预览别名。即使请求携带有效令牌，非 `ADMIN_ORIGIN` 主机访问管理路径也应被拒绝。
 
 | 服务端绑定 | 内容 |
 | --- | --- |
-| `ADMIN_ORIGIN` | 唯一允许的 HTTPS 来源，如 `https://library.example`，不带路径或结尾斜线 |
+| `ADMIN_ORIGIN` | 唯一允许的 HTTPS 来源 `https://colophon.dkbirdo.com`，不带路径或结尾斜线 |
 | `ACCESS_TEAM_DOMAIN` | 团队主机名，如 `library-test.cloudflareaccess.com`，不带协议或路径 |
 | `ACCESS_AUD` | Access 应用的 AUD 标识 |
 | `OWNER_EMAIL` | 身份提供方验证的单个馆主邮箱，使用 Secret 绑定 |
@@ -47,4 +47,4 @@
 
 ## 验证与回退
 
-运行 `npm test`。测试使用临时签名密钥与模拟公钥服务，不需要真实授权。部署预览后再验证浏览器登录、账号限制、别名域名、撤回凭证及管理响应的 `Cache-Control: no-store`。异常时先在 Access 阻止访问，保留路由保护并回退应用版本。
+运行 `npm test`。测试使用临时签名密钥与模拟公钥服务，不需要真实授权。部署预览后再验证浏览器登录、账号限制、别名域名、撤回凭证及管理响应的 `Cache-Control: no-store`。异常时先在 Access 阻止访问，保留新旧主机的路径保护并按[回退步骤](preview.md#回退)恢复兼容版本。

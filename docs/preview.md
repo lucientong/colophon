@@ -22,32 +22,29 @@ npm run cf:dev
 
 ## 手动部署隔离预览
 
-仅在预览环境获准启用后执行。先在 Cloudflare 控制台核对目标账号与 Worker 名称 `colophon-preview`，准备独立的空 D1 和私有桶 `colophon-preview-photos`。确认没有生产绑定、公开桶地址或历史路由。脚本只校验 ID 格式，无法判断云资源归属。
+[藏印书房](https://colophon.dkbirdo.com) 的自定义域名由 Cloudflare 控制台管理，指向既有 Worker `colophon-preview`。部署前核对目标账号、域名和[管理路径保护](access.md#启用前)。沿用原 D1 与私有 R2 桶，切换域名无需迁移数据、创建资源或开放桶地址。
 
 设置 `PREVIEW_ACCOUNT_ID`、`PREVIEW_D1_ID` 和 `PREVIEW_SECRETS_FILE`。最后一项必须是当前工作树之外的 JSON 文件绝对路径，仅本人可读，且只含[访问控制文档](access.md)的五个字符串字段，即 `ADMIN_ORIGIN`、`ACCESS_TEAM_DOMAIN`、`ACCESS_AUD`、`OWNER_EMAIL` 和 `CSRF_SECRET`。这些值由部署命令通过 Secret 绑定上传，禁止放入代码、前端变量、截图或日志。账户及数据库 ID 会写入本地构建元数据，不得分享或提交 `.cloudflare/` 目录。
 
-默认不启用 `workers.dev`。只有 `cf-preview` 模式且 `PREVIEW_ENABLE_WORKERS_DEV` 恰好为 `1` 时才允许启用。若本次需要该入口，先核对目标账号和下文的管理路径保护，再在构建与部署所用的同一终端执行 `export PREVIEW_ENABLE_WORKERS_DEV=1`。此时 `ADMIN_ORIGIN` 必须为 `https://colophon-preview.<账号子域名>.workers.dev`，中间仅允许一个 1 至 63 字符的小写字母、数字或短横线标签，首尾不能是短横线。禁止端口、路径或额外别名。脚本只能验证格式，必须自行核对账号与子域名的对应关系。
+将 `ADMIN_ORIGIN` 设为 `https://colophon.dkbirdo.com`，保留原 Access 应用、策略和受众。构建与部署使用同一终端，先清除旧的入口开关，防止重新启用 `workers.dev`。
 
 ```sh
+unset PREVIEW_ENABLE_WORKERS_DEV
 npm run cf:preview
 ```
 
-此步仅构建并校验参数。检查 `.cloudflare/output/v1/` 中的目标与绑定，确保 `workersDev` 与本次选择一致、`previewUrls` 始终为 `false`。再次核对数据库 ID 后，手动执行以下远端写操作，首次迁移前确认库为空，后续变更先备份。禁止加载测试夹具以外的馆藏。
+此步仅构建并校验参数。检查 `.cloudflare/output/v1/` 中的目标与绑定，确保 `workersDev` 和 `previewUrls` 均为 `false`。仅在有待应用的数据库迁移时执行第一条命令，先核对目标库并备份。第二条命令部署 Worker。禁止加载测试夹具以外的馆藏。
 
 ```sh
 CLOUDFLARE_ACCOUNT_ID="$PREVIEW_ACCOUNT_ID" npx --no-install cf d1 migrations apply "$PREVIEW_D1_ID"
 CLOUDFLARE_ACCOUNT_ID="$PREVIEW_ACCOUNT_ID" npx --no-install cf deploy --mode cf-preview --no-provision --secrets-file "$PREVIEW_SECRETS_FILE"
 ```
 
-部署后执行 `unset PREVIEW_ENABLE_WORKERS_DEV`，避免后续误用。取消本地变量不会关闭已上线入口。需要关闭时清除变量后重新构建并部署，核对线上状态。始终禁用版本 URL 和额外预览别名。
-
-1. 没有自有域名时，可将单一获准的 [workers.dev 地址](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)作为预览主机。用该主机的完整 HTTPS 来源设置 `ADMIN_ORIGIN`。先为这一主机配置并核对 [Access 管理路径](access.md#启用前)和应用受众，确认按路径保护可用后，再单独启用该地址。若只能配置整站登录，保持入口关闭。
-2. 以后切换到自有域名时，先核对新主机的 Worker 路由和管理路径保护。关闭默认地址，更新 `ADMIN_ORIGIN` 并核对 `ACCESS_AUD`，再启用新主机。确认旧地址已失效。
-3. 每次部署后复核 D1、R2 绑定和入口状态。构建配置可能重新关闭默认地址，恢复前须再次确认上述条件。用以下两组请求检查访问边界。
+部署后在控制台复核自定义域名、D1 和 R2 绑定。确认旧 `workers.dev` 地址、版本 URL 和额外预览别名均已关闭，直接访问旧地址不能加载书房。用新域名检查以下访问边界。
 
 - 未登录窗口直接打开 `/`，应看到公开书房。请求未定义的 `/api/public/*` 应得到 JSON 404，两者均不应跳转到登录页。
 - 仅 `/admin`、`/api/admin` 及其子路径要求馆主验证。分别检查根路径、尾斜线与多级路径，验证非馆主拒绝、馆主登录与退出。未通过验证的请求在 Access 层可跳转登录或被拒绝，直达应用时应返回 403。
 
 ## 回退
 
-异常时先在 Access 禁止访问并关闭所有预览入口，暂停写入。记录失败版本，按[官方回退流程](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)从控制台选择前一个兼容版本。初次部署无旧版本时保持关闭。应用回退不会恢复 D1 和 R2 数据，若架构不兼容则先在独立资源恢复一致快照，核对迁移、对象清单和权限后再接入。
+异常时先在 Access 禁止访问并关闭所有预览入口，暂停写入。记录失败版本，按[官方回退流程](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)从控制台选择前一个兼容版本。恢复入口前重新核对自定义域名、`ADMIN_ORIGIN` 和新旧主机的 Access 规则，仅恢复新域名并复测上述路径。没有兼容版本时保持关闭，勿临时启用 `workers.dev` 或版本 URL。应用回退不会恢复 D1 和 R2 数据，若架构不兼容则先在独立资源恢复一致快照，核对迁移、对象清单和权限后再接入。
