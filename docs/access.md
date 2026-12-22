@@ -2,9 +2,21 @@
 
 [手机预览（虚构会话）](previews/admin-mobile.png)
 
+## 访问边界
+
+| 路径 | 访客 | 馆主 |
+| --- | --- | --- |
+| `/`、前台页面及静态资源 | 无需登录 | 同访客 |
+| `/api/public` 及子路径 | 无需登录。仅展示已公开的藏品、获授权的图片和亲签档案 | 同访客，不增加私有字段 |
+| `/admin`、`/api/admin` 及两者全部子路径 | 要求登录，非馆主拒绝 | 通过 Access 和服务端校验后才可访问 |
+
+当前前台展示空书房。公开馆藏接口尚未实现，未定义的公开 API 返回 JSON 404，不跳登录页。后续列表、索引、亲签标记和计数须遵守同一公开范围，缩略图与高清图分别请求时都要检查授权。NAS 与智能家居是其他独立应用，不复用书房的域名路径、Access 应用或受众。
+
 ## 启用前
 
-在同一个 Cloudflare Access 应用中保护指定主机的 `/admin`、`/api/admin` 及全部子路径，只允许馆主。两个路径使用同一应用受众。静态资源回退前，让管理页面和所有 API 路径（含根路径）先经过 Hono。其他入口也不能直接送出管理页或读取生产数据。
+在书房主机上用同一个自托管 Access 应用仅保护 `/admin` 和 `/api/admin`，限定单一馆主。两个根路径使用同一 `ACCESS_AUD`。按 [Access 路径匹配规则](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/)检查子路径继承和更具体规则，不能只填带 `/*` 的通配路径而漏掉根路径。不要对整台 Worker、整个站点或全部 API 要求登录。
+
+预览时可使用一个获准的 `workers.dev` 主机。先验证目标主机与 Worker 路由的兼容性，确认 [Workers 的按路径保护方式](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)可用。所有 API 和管理路由都要先经过 Worker 再处理静态回退。按[预览部署流程](preview.md#手动部署隔离预览)启用唯一入口，切换至自有域名时关闭默认地址。始终禁用版本 URL 和额外预览别名。即使请求携带有效令牌，非 `ADMIN_ORIGIN` 主机访问管理路径也应被拒绝。
 
 | 服务端绑定 | 内容 |
 | --- | --- |

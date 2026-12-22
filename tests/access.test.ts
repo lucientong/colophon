@@ -49,15 +49,18 @@ test("wrong host or missing bindings close the app before contacting Access", as
   for (const name of Object.keys(env)) {
     await denied(await app.request(sessionUrl, { headers }, { ...env, [name]: "" }));
   }
-  await denied(
-    await app.request(
-      "https://preview.example/admin",
-      {
-        headers: { ...headers, "X-Forwarded-Host": "library.example" },
-      },
-      env,
-    ),
-  );
+  for (const root of ["/admin", "/api/admin"]) {
+    for (const path of [root, `${root}/`, `${root}/items/example`]) {
+      await denied(await app.request(`${env.ADMIN_ORIGIN}${path}`, {}, env));
+      await denied(
+        await app.request(
+          `https://preview.example${path}`,
+          { headers: { ...headers, "X-Forwarded-Host": "library.example" } },
+          env,
+        ),
+      );
+    }
+  }
   await denied(
     await app.request(
       sessionUrl,
@@ -65,6 +68,19 @@ test("wrong host or missing bindings close the app before contacting Access", as
       env,
     ),
   );
+  assert.equal(certs.mock.callCount(), calls);
+});
+
+test("unknown public endpoints never require or consume Access credentials", async () => {
+  const calls = certs.mock.callCount();
+  for (const path of ["/api/public", "/api/public/", "/api/public/unknown/example"]) {
+    for (const init of [{}, { headers }, { headers: { [assertion]: "invalid" } }]) {
+      const response = await app.request(`${env.ADMIN_ORIGIN}${path}`, init, env);
+      assert.equal(response.status, 404);
+      assert.equal(response.headers.has("Location"), false);
+      assert.deepEqual(await response.json(), { error: "not_found" });
+    }
+  }
   assert.equal(certs.mock.callCount(), calls);
 });
 
