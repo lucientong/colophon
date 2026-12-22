@@ -12,18 +12,37 @@ type Store = {
   prepare(sql: string): Statement;
   batch(statements: Statement[]): Promise<Result[]>;
 };
-type Env = { Bindings: { DB: Store } };
+export type BookEnv = { Bindings: { DB: Store } };
 
-export const books = new Hono<Env>();
+export const books = new Hono<BookEnv>();
 const limit = bodyLimit({
   maxSize: 64 * 1024,
   onError: (c) => c.json({ error: "invalid_input" }, 413),
 });
 
-async function input(c: Context<Env>) {
+async function input(c: Context<BookEnv>) {
   if (!/^application\/json(?:;|$)/i.test(c.req.header("Content-Type") ?? "")) return;
   const body = await c.req.json<unknown>().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) return;
+  if (c.req.method === "PATCH" && "visibility" in body) {
+    const { revision, visibility, confirm_public, publish_signer } = body as Record<
+      string,
+      unknown
+    >;
+    if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 1) return;
+    const count = Object.keys(body).length;
+    if (visibility === "private" && count === 2)
+      return { revision, visibility, publish: false } as const;
+    if (
+      visibility === "public" &&
+      count === 4 &&
+      confirm_public === true &&
+      typeof publish_signer === "boolean"
+    ) {
+      return { revision, visibility, publish: publish_signer } as const;
+    }
+    return;
+  }
   const values: Record<string, Value> = {};
   let revision: number | undefined;
   let signer: string | null | undefined;
@@ -80,13 +99,16 @@ async function input(c: Context<Env>) {
 
 // The quick editor owns only its single, private M1 signature. Never rewrite a
 // richer archive, an imported record, or a set of signatures in this form.
-const editable = `NOT EXISTS (
+const simpleSignature = `NOT EXISTS (
   SELECT 1 FROM signatures s WHERE s.item_id = i.id AND (
-    s.id <> 'manual:' || i.id OR s.is_public = 1 OR s.image_id IS NOT NULL OR
+    s.id <> 'manual:' || i.id OR s.image_id IS NOT NULL OR
     s.signed_date IS NOT NULL OR s.signed_location IS NOT NULL OR
     s.inscription IS NOT NULL OR s.story_note IS NOT NULL
   )
 )`;
+const editable = `(${simpleSignature} AND NOT EXISTS (
+  SELECT 1 FROM signatures s WHERE s.item_id=i.id AND s.is_public=1
+))`;
 const hasImages = "EXISTS (SELECT 1 FROM item_images p WHERE p.item_id = i.id)";
 const inscriptionColumn = `(SELECT json_group_array(s.inscription) FROM signatures s
   WHERE s.item_id=i.id AND s.inscription IS NOT NULL AND trim(s.inscription) <> '') AS inscriptions_json,`;
@@ -110,7 +132,7 @@ function detail(db: Store, id: string) {
 
 type Row = Omit<
   Book,
-  "signer_editable" | "signer_name" | "signer_names" | "aliases" | "inscriptions"
+  "signer_editable" | "signer_name" | "signer_names" | "aliases" | "inscriptions" | "has_images"
 > & {
   alias_text: string | null;
   inscriptions_json?: string;
@@ -120,18 +142,13 @@ type Row = Omit<
 };
 
 function book(row: unknown): Book {
-  const {
-    names,
-    signer_editable,
-    has_images: _hasImages,
-    alias_text,
-    inscriptions_json,
-    ...fields
-  } = row as Row;
+  const { names, signer_editable, has_images, alias_text, inscriptions_json, ...fields } =
+    row as Row;
   const inscriptions: string[] = inscriptions_json ? JSON.parse(inscriptions_json) : [];
   const signer_names: string[] = JSON.parse(names);
   return {
     ...fields,
+    ...(has_images ? { has_images: true } : {}),
     ...(alias_text && { aliases: alias_text }),
     ...(inscriptions.length > 0 && { inscriptions }),
     signer_editable: !!signer_editable,
@@ -140,7 +157,7 @@ function book(row: unknown): Book {
   };
 }
 
-async function list(c: Context<Env>, index = false) {
+async function list(c: Context<BookEnv>, index = false) {
   const { results } = await c.env.DB.prepare(
     `${select(index)} ORDER BY i.created_at DESC, i.rowid DESC`,
   ).all();
@@ -156,7 +173,7 @@ books.get("/items/:id", async (c) => {
 
 books.post("/items", limit, async (c) => {
   const data = await input(c);
-  if (!data) return c.json({ error: "invalid_input" }, 400);
+  if (!data?.values) return c.json({ error: "invalid_input" }, 400);
   const db = c.env.DB;
   const id = crypto.randomUUID();
   if (data.aliases) data.values.extra_metadata = JSON.stringify({ aliases: data.aliases });
@@ -178,9 +195,53 @@ books.post("/items", limit, async (c) => {
   return c.json({ item: book(result.at(-1)?.results[0]) }, 201);
 });
 
-async function edit(c: Context<Env, "/items/:id">) {
+type ItemContext = Context<BookEnv, "/items/:id">;
+
+async function changeVisibility(
+  c: ItemContext,
+  revision: number,
+  visibility: "public" | "private",
+  publishSigner: boolean,
+) {
+  const db = c.env.DB;
+  const id = c.req.param("id");
+  const batch: Statement[] = [];
+  let guard = "i.id=? AND i.media_type='book' AND i.revision=?";
+  if (visibility === "public") {
+    // Both writes must use the same condition. It must not depend on the
+    // is_public bit that the first write changes, even on a stale request.
+    guard += ` AND i.visibility='private' AND NOT ${hasImages} AND ${simpleSignature}`;
+    if (publishSigner) guard += " AND EXISTS (SELECT 1 FROM signatures s WHERE s.item_id=i.id)";
+    batch.push(
+      db
+        .prepare(`UPDATE signatures SET is_public=?
+      WHERE item_id IN (SELECT i.id FROM items i WHERE ${guard})`)
+        .bind(Number(publishSigner), id, revision),
+    );
+  } else {
+    // The revoke_item_grants trigger clears all image and signature grants.
+    guard += " AND i.visibility='public'";
+  }
+  batch.push(
+    db
+      .prepare(`UPDATE items AS i SET visibility=?, revision=revision+1, updated_at=CURRENT_TIMESTAMP
+    WHERE ${guard} RETURNING id`)
+      .bind(visibility, id, revision),
+    detail(db, id),
+  );
+  const result = await db.batch(batch);
+  const row = result.at(-1)?.results[0] as Row | undefined;
+  if (!row) return c.json({ error: "not_found" }, 404);
+  if (result.at(-2)?.results.length) return c.json({ item: book(row) });
+  if (row.revision !== revision) return c.json({ error: "revision_conflict" }, 409);
+  if (row.visibility === visibility) return c.json({ error: "visibility_conflict" }, 409);
+  return c.json({ error: row.has_images ? "image_conflict" : "signature_conflict" }, 409);
+}
+
+async function edit(c: ItemContext) {
   const data = await input(c);
   if (!data?.revision) return c.json({ error: "invalid_input" }, 400);
+  if (data.visibility) return changeVisibility(c, data.revision, data.visibility, data.publish);
   const db = c.env.DB;
   const id = c.req.param("id");
   const { signer, values, revision, aliases } = data;
