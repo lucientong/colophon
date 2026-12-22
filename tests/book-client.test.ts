@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { copyBook, groupMatches, indexBooks, requestBooks } from "../src/client/books.ts";
+import {
+  canPublishBook,
+  copyBook,
+  groupMatches,
+  indexBooks,
+  publicBookFields,
+  requestBooks,
+  visibilityPatch,
+} from "../src/client/books.ts";
 import type { Book } from "../src/shared/books.ts";
 
-test("a second copy reuses bibliographic fields only", () => {
+function sampleBook() {
   const metadata = {
     title: "雾港图鉴",
     creator: "陈南",
@@ -34,6 +42,11 @@ test("a second copy reuses bibliographic fields only", () => {
     created_at: "2022-05-01",
     updated_at: "2022-06-01",
   };
+  return { original, metadata };
+}
+
+test("a second copy reuses bibliographic fields only", () => {
+  const { original, metadata } = sampleBook();
   assert.deepEqual(indexBooks([original]), [original]);
   const other = {
     ...original,
@@ -79,4 +92,47 @@ test("an unavailable or incomplete index is distinct from an empty library", () 
   for (const invalid of [undefined, null, {}, [null], [{ id: "partial", title: "雾港" }]]) {
     assert.throws(() => indexBooks(invalid), /Invalid book index/);
   }
+});
+
+test("only reviewed book fields reach the preview and signer publication requires opt-in", () => {
+  const { original } = sampleBook();
+  const saved: Book = {
+    ...original,
+    visibility: "private",
+    signer_editable: true,
+    inscriptions: undefined,
+  };
+  assert.deepEqual(publicBookFields(saved), {
+    title: "雾港图鉴",
+    original_title: null,
+    creator: "陈南",
+    publisher_or_label: "湖岸文库",
+    region: "香港",
+    language: "中文",
+    release_year: 1992,
+    edition_note: "初版",
+  });
+  const publish = {
+    revision: 2,
+    visibility: "public",
+    confirm_public: true,
+    publish_signer: false,
+  };
+  assert.deepEqual(visibilityPatch(saved), publish);
+  assert.deepEqual(visibilityPatch(saved, true), { ...publish, publish_signer: true });
+  assert.deepEqual(
+    visibilityPatch({ ...saved, signer_names: [], signer_name: null }, true),
+    publish,
+  );
+  for (const unsupported of [
+    { ...saved, has_images: true },
+    { ...saved, signer_editable: false },
+    { ...saved, signer_names: ["签名人", "译者"] },
+    { ...saved, inscriptions: ["私密题词"] },
+  ]) {
+    assert.equal(canPublishBook(unsupported), false);
+    assert.throws(() => visibilityPatch(unsupported));
+  }
+  assert.equal(canPublishBook(original), false);
+  assert.deepEqual(visibilityPatch(original, true), { revision: 2, visibility: "private" });
 });

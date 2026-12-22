@@ -255,7 +255,7 @@ main:has(.bookshelf) {
   padding: 0;
   --inset: 1.5rem;
 }
-.book-editor form {
+.book-editor :is(form, .publish-preview) {
   display: flex;
   flex-direction: column;
   max-height: 92dvh;
@@ -343,7 +343,7 @@ main:has(.bookshelf) {
   .book-pair {
     gap: 0.75rem;
   }
-  .book-editor form {
+  .book-editor :is(form, .publish-preview) {
     max-height: 95dvh;
   }
   .book-actions {
@@ -361,4 +361,48 @@ main:has(.bookshelf) {
   .book-tabs {
     justify-content: space-around;
   }
+}
+
+.editor-visibility {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.book-editor .editor-visibility button {
+  color: var(--accent);
+  padding: 0;
+  text-underline-offset: 4px;
+  text-decoration: underline;
+}
+.publish-preview dl {
+  border-block: 1px solid var(--rule);
+  padding-block: 0.75rem;
+}
+.publish-preview dl div {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr);
+  padding-block: 0.25rem;
+}
+.publish-preview dt {
+  color: var(--soft);
+  font-size: 14px;
+}
+.publish-preview dd {
+  margin: 0;
+}
+.publish-preview label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  margin-bottom: 0.5rem;
+  cursor: pointer;
+}
+.publish-preview input[type="checkbox"] {
+  width: 1.2rem;
+  min-height: 0;
+  height: 1.2rem;
+  margin: 0;
+  accent-color: var(--ink);
 }

@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { type Book, type BookInput, bookStatuses, bookTextLimits } from "../shared/books.ts";
-import { copyBook, requestBooks, type Session, statusNames } from "./books.ts";
+import {
+  canPublishBook,
+  copyBook,
+  requestBooks,
+  type Session,
+  statusNames,
+  visibilityPatch,
+} from "./books.ts";
+import { PublishPreview } from "./publish-preview.tsx";
 
 export type Selection = { mode: "new" } | { mode: "edit" | "copy"; book: Book; receive?: boolean };
 
@@ -11,7 +19,7 @@ type Props = {
   onClose: () => void;
   onCopy: (book: Book) => void;
   onRefresh: () => void;
-  onSaved: (book: Book | null) => void;
+  onSaved: (book: Book | null, visibility?: Book["visibility"]) => void;
 };
 
 const labels = {
@@ -39,6 +47,7 @@ export function BookEditor({
   onSaved,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [preview, setPreview] = useState(false);
   const [busy, setBusy] = useState(false);
   const receiving = selection.mode === "edit" && selection.receive === true;
   const [changed, setChanged] = useState(receiving);
@@ -46,6 +55,7 @@ export function BookEditor({
   const [stale, setStale] = useState(false);
   const current = selection.mode === "edit" ? selection.book : undefined;
   const readOnly = current?.visibility === "public";
+  const canPublish = current && canPublishBook(current);
   const initial: BookInput =
     selection.mode === "copy" ? copyBook(selection.book) : (current ?? { title: "" });
   const title =
@@ -83,8 +93,10 @@ export function BookEditor({
     );
   }
 
-  async function write(input?: BookInput) {
-    if (busy || stale || readOnly) return;
+  async function write(input?: BookInput | ReturnType<typeof visibilityPatch>) {
+    const visibility = input && "visibility" in input ? input.visibility : undefined;
+    if (busy || stale || (readOnly && visibility !== "private")) return;
+    if (visibility === "public" && (!preview || changed)) return;
     if (
       !input &&
       (!current ||
@@ -109,6 +121,14 @@ export function BookEditor({
           setError("旧档案的别名格式不同，已保留原值。请清空新填的别名后重试。");
           return;
         }
+        if (
+          visibility === "public" &&
+          (error === "signature_conflict" || error === "image_conflict")
+        ) {
+          setStale(true);
+          setError("这本书关联了图片或复杂签名档案，暂不能公开。请刷新书架。");
+          return;
+        }
         if (!input && (error === "signature_conflict" || error === "image_conflict")) {
           setError("这本书关联了图片或签名档案，暂不能删除。");
           return;
@@ -118,14 +138,17 @@ export function BookEditor({
         return;
       }
       if (response.status === 400) {
-        setError("请核对书名、年份及其他录入内容。");
+        setError(
+          visibility ? "未能更改公开状态，请核对记录。" : "请核对书名、年份及其他录入内容。",
+        );
         return;
       }
       if (!response.ok) throw new Error();
       if (!input && response.status === 204) return onSaved(null);
       const { item } = await response.json();
-      if (!item?.id) throw new Error();
-      onSaved(item);
+      if (!item?.id || (visibility && (item.id !== current?.id || item.visibility !== visibility)))
+        throw new Error();
+      onSaved(item, visibility);
     } catch {
       setStale(true);
       setError("未能确认写入结果，请刷新书架核对后再操作。");
@@ -134,16 +157,21 @@ export function BookEditor({
     }
   }
 
-  return (
-    <dialog
-      ref={dialog}
-      className="book-editor"
-      aria-labelledby="editor-heading"
-      onCancel={(event) => {
-        event.preventDefault();
-        if (canLeave()) onClose();
-      }}
-    >
+  function content() {
+    if (preview && current) {
+      return (
+        <PublishPreview
+          book={current}
+          busy={busy}
+          stale={stale}
+          error={error}
+          onBack={() => setPreview(false)}
+          onRefresh={onRefresh}
+          onConfirm={(includeSigner) => void write(visibilityPatch(current, includeSigner))}
+        />
+      );
+    }
+    return (
       <form
         autoComplete="off"
         onChange={() => setChanged(true)}
@@ -178,10 +206,27 @@ export function BookEditor({
           </button>
         </div>
         <div className="editor-content">
-          <p>
-            {current && `#${current.id.slice(-6)}　`}
-            {readOnly ? "公开条目只读。" : "私密收藏，仅馆主可见。"}
-          </p>
+          <div className="editor-visibility">
+            <p>
+              {current && `#${current.id.slice(-6)}　`}
+              {readOnly ? "已公开，转为私密后可编辑。" : "私密收藏，仅馆主可见。"}
+            </p>
+            {canPublish && (
+              <button
+                type="button"
+                disabled={changed || busy || stale}
+                onClick={() => {
+                  setError("");
+                  setPreview(true);
+                }}
+              >
+                预览公开内容
+              </button>
+            )}
+          </div>
+          {current && !readOnly && !canPublish && <p>关联图片或复杂签名档案的藏书暂不能公开。</p>}
+          {canPublish && changed && <p>请先保存修改，再预览公开内容。</p>}
+          {readOnly && <p>转为私密后，访客将无法再次查看这本书。</p>}
           {receiving && <p>已选“已入库”，请核对版本后保存。</p>}
           {selection.mode === "copy" && <p>只沿用书目信息，签名和存放位置请另填。</p>}
           <fieldset disabled={busy || readOnly}>
@@ -275,16 +320,37 @@ export function BookEditor({
               >
                 刷新书架
               </button>
+            ) : readOnly && current ? (
+              <button
+                type="button"
+                className="primary"
+                disabled={busy}
+                onClick={() => void write(visibilityPatch(current))}
+              >
+                {busy ? "提交中…" : "转为私密"}
+              </button>
             ) : (
-              !readOnly && (
-                <button type="submit" disabled={busy} className="primary">
-                  {busy ? "提交中…" : current ? "保存修改" : "保存藏书"}
-                </button>
-              )
+              <button type="submit" disabled={busy} className="primary">
+                {busy ? "提交中…" : current ? "保存修改" : "保存藏书"}
+              </button>
             )}
           </div>
         </div>
       </form>
+    );
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      className="book-editor"
+      aria-labelledby="editor-heading"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (canLeave()) onClose();
+      }}
+    >
+      {content()}
     </dialog>
   );
 }
