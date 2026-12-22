@@ -135,7 +135,7 @@ export default function Bookshelf({
   const [index, setIndex] = useState<Index>();
   const [failed, setFailed] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
-  const [batch, setBatch] = useState<Book[]>();
+  const [batch, setBatch] = useState<{ books: Book[]; visibility?: Book["visibility"] }>();
   const [media, setMedia] = useState("");
   const [region, setRegion] = useState("");
   const [signed, setSigned] = useState("");
@@ -244,9 +244,9 @@ export default function Bookshelf({
     }
   }, [index, query, media, region, tag, signed]);
   const results = matches?.results;
-  const editable = results?.filter(
-    (book) => book.visibility === "private" && (filter === "all" || filter === book.status),
-  );
+  const filtered = results?.filter((book) => filter === "all" || filter === book.status) ?? [];
+  const editable = filtered.filter((book) => book.visibility === "private");
+  const published = filtered.filter((book) => book.visibility === "public");
   const unavailable = failed || (index && !results);
   const count = (books: Book[], value: Filter) =>
     value === "all" ? books.length : books.filter((book) => book.status === value).length;
@@ -425,13 +425,33 @@ export default function Bookshelf({
         <div role="status" className="shelf-notice">
           {message}
         </div>
-        <button type="button" disabled={!editable?.length} onClick={() => setBatch(editable)}>
+        <button
+          type="button"
+          className="batch-publish"
+          disabled={!editable.length}
+          onClick={() => setBatch({ books: editable, visibility: "public" })}
+        >
+          批量公开
+        </button>
+        <button
+          type="button"
+          disabled={!published.length}
+          onClick={() => setBatch({ books: published, visibility: "private" })}
+        >
+          批量转为私密
+        </button>
+        <button
+          type="button"
+          disabled={!editable.length}
+          onClick={() => setBatch({ books: editable })}
+        >
           批量修改
         </button>
       </div>
       {batch && (
         <BatchEditor
-          books={batch}
+          books={batch.books}
+          visibility={batch.visibility}
           session={session}
           onExpire={onExpire}
           close={() => setBatch(undefined)}

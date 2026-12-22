@@ -2,7 +2,7 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { type Book, bookStatuses, bookTextLimits, parseIdentifier } from "../shared/books.ts";
 import { isMedia, type Media, metadataFor, validTags } from "../shared/media.ts";
-import { editBatch, replaceTags } from "./batch.ts";
+import { editBatch, replaceGrants, replaceTags } from "./batch.ts";
 
 type Value = string | number | null;
 type Result = { results: unknown[] };
@@ -28,7 +28,7 @@ async function input(c: Context<BookEnv>) {
   const body = await c.req.json<unknown>().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) return;
   if (c.req.method === "PATCH" && "visibility" in body) {
-    const { revision, visibility, confirm_public, publish_signer } = body as Record<
+    const { revision, visibility, confirm_public, publish_signer, cover_id } = body as Record<
       string,
       unknown
     >;
@@ -38,11 +38,13 @@ async function input(c: Context<BookEnv>) {
       return { revision, visibility, publish: false } as const;
     if (
       visibility === "public" &&
-      count === 4 &&
+      count === (cover_id === undefined ? 4 : 5) &&
+      (cover_id === undefined ||
+        (typeof cover_id === "string" && cover_id.trim() && !cover_id.includes("\0"))) &&
       confirm_public === true &&
       typeof publish_signer === "boolean"
     ) {
-      return { revision, visibility, publish: publish_signer } as const;
+      return { revision, visibility, publish: publish_signer, cover_id } as const;
     }
     return;
   }
@@ -239,21 +241,31 @@ async function changeVisibility(
   revision: number,
   visibility: "public" | "private",
   publishSigner: boolean,
+  coverId?: string,
 ) {
   const db = c.env.DB;
   const id = c.req.param("id");
   const batch: Statement[] = [];
-  let guard = "i.id=? AND i.media_type='book' AND i.revision=?";
+  const params: (string | number)[] = [id, revision];
+  let guard = "i.id=? AND i.revision=?";
   if (visibility === "public") {
-    // Both writes must use the same condition. It must not depend on the
-    // is_public bit that the first write changes, even on a stale request.
-    guard += ` AND i.visibility='private' AND NOT ${hasImages} AND ${simpleSignature}`;
-    if (publishSigner) guard += " AND EXISTS (SELECT 1 FROM signatures s WHERE s.item_id=i.id)";
+    guard += " AND i.visibility='private'";
+    if (publishSigner)
+      guard += ` AND ${simpleSignature} AND EXISTS (SELECT 1 FROM signatures s WHERE s.item_id=i.id)`;
+    if (coverId) {
+      guard += ` AND EXISTS (SELECT 1 FROM item_images p
+        WHERE p.item_id=i.id AND p.id=? AND p.image_type='cover'
+        AND NOT EXISTS (SELECT 1 FROM signatures s WHERE s.image_id=p.id))`;
+      params.push(coverId);
+    }
     batch.push(
-      db
-        .prepare(`UPDATE signatures SET is_public=?
-      WHERE item_id IN (SELECT i.id FROM items i WHERE ${guard})`)
-        .bind(Number(publishSigner), id, revision),
+      ...replaceGrants(
+        db,
+        `SELECT i.id FROM items i WHERE ${guard}`,
+        params,
+        publishSigner,
+        coverId,
+      ),
     );
   } else {
     // The revoke_item_grants trigger clears all image and signature grants.
@@ -263,23 +275,24 @@ async function changeVisibility(
     db
       .prepare(`UPDATE items AS i SET visibility=?, revision=revision+1, updated_at=CURRENT_TIMESTAMP
     WHERE ${guard} RETURNING id`)
-      .bind(visibility, id, revision),
+      .bind(visibility, ...params),
     detail(db, id),
   );
   const result = await db.batch(batch);
   const row = result.at(-1)?.results[0] as Row | undefined;
   if (!row) return c.json({ error: "not_found" }, 404);
   if (result.at(-2)?.results.length) return c.json({ item: book(row) });
-  if (row.media_type !== "book") return c.json({ error: "unsupported_media" }, 409);
   if (row.revision !== revision) return c.json({ error: "revision_conflict" }, 409);
   if (row.visibility === visibility) return c.json({ error: "visibility_conflict" }, 409);
-  return c.json({ error: row.has_images ? "image_conflict" : "signature_conflict" }, 409);
+  const signerConflict = publishSigner && (!row.signer_editable || !JSON.parse(row.names).length);
+  return c.json({ error: signerConflict ? "signature_conflict" : "image_conflict" }, 409);
 }
 
 async function edit(c: ItemContext) {
   const data = await input(c);
   if (!data?.revision) return c.json({ error: "invalid_input" }, 400);
-  if (data.visibility) return changeVisibility(c, data.revision, data.visibility, data.publish);
+  if (data.visibility)
+    return changeVisibility(c, data.revision, data.visibility, data.publish, data.cover_id);
   const db = c.env.DB;
   const id = c.req.param("id");
   const { signer, values, revision, aliases } = data;

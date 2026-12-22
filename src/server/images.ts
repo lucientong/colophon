@@ -27,7 +27,7 @@ function snapshot(db: Env["DB"], id: string) {
     db.prepare("SELECT revision, visibility FROM items WHERE id=?").bind(id),
     db
       .prepare(
-        "SELECT id,image_type,caption FROM item_images WHERE item_id=? ORDER BY sort_order,rowid",
+        `SELECT id,image_type,caption, EXISTS (SELECT 1 FROM signatures s WHERE s.image_id=item_images.id) AS linked FROM item_images WHERE item_id=? ORDER BY sort_order,rowid`,
       )
       .bind(id),
   ];
@@ -35,7 +35,13 @@ function snapshot(db: Env["DB"], id: string) {
 function respond(c: Context, results: { results: unknown[] }[]) {
   const item = results.at(-2)?.results[0] as Item | undefined;
   return item
-    ? c.json({ revision: item.revision, images: results.at(-1)?.results })
+    ? c.json({
+        revision: item.revision,
+        images: results.at(-1)?.results.map((row) => {
+          const { linked, ...image } = row as Omit<PrivateImage, "linked"> & { linked: number };
+          return linked ? { ...image, linked: true } : image;
+        }),
+      })
     : c.json({ error: "not_found" }, 404);
 }
 images.get(collection, async (c) =>
@@ -138,7 +144,7 @@ async function write(
   if (!item) return c.json({ error: "not_found" }, 404);
   if (item.visibility !== "private") return c.json({ error: "public_item" }, 409);
   if (item.revision !== revision) return c.json({ error: "revision_conflict" }, 409);
-  const rows = oldResult?.results as (Pair & PrivateImage & { linked: number })[];
+  const rows = oldResult?.results as (Pair & Omit<PrivateImage, "linked"> & { linked: number })[];
   const old = rows.find((row) => row.id === target);
   if (target && !old) return c.json({ error: "not_found" }, 404);
   if (!upload && old?.linked) return c.json({ error: "signature_conflict" }, 409);

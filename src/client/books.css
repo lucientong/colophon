@@ -503,26 +503,29 @@ main:has(.bookshelf) {
   align-items: center;
   justify-content: space-between;
 }
-.book-editor .editor-visibility button {
+.editor-visibility p {
+  flex-basis: 100%;
+}
+.book-editor .editor-visibility button:where(:not(.primary)) {
   color: var(--accent);
   padding: 0;
   text-underline-offset: 4px;
   text-decoration: underline;
 }
-.publish-preview dl {
+.public-details {
   border-block: 1px solid var(--rule);
   padding-block: 0.75rem;
 }
-.publish-preview dl div {
+.public-details div {
   display: grid;
-  grid-template-columns: 5em minmax(0, 1fr);
+  grid-template-columns: 6em minmax(0, 1fr);
   padding-block: 0.25rem;
 }
-.publish-preview dt {
+.public-details dt {
   color: var(--soft);
   font-size: 14px;
 }
-.publish-preview dd {
+.public-details dd {
   margin: 0;
 }
 .publish-preview label {
@@ -558,8 +561,10 @@ main:has(.bookshelf) {
 }
 .batch-bar {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.35rem;
   align-items: center;
-  justify-content: space-between;
 }
 .bookshelf .batch-bar button {
   color: var(--accent);
@@ -626,4 +631,40 @@ main:has(.bookshelf) {
   .media-filters {
     grid-template-columns: 1fr 1fr;
   }
+}
+
+.bookshelf .batch-publish {
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  font-weight: 600;
+}
+.batch-selection {
+  display: flex;
+  gap: 1rem;
+}
+.book-editor .batch-selection button {
+  color: var(--accent);
+}
+.public-details,
+.batch-row,
+.book-editor .publish-preview label {
+  overflow-wrap: anywhere;
+}
+.publish-preview img {
+  max-height: 128px;
+  object-fit: contain;
+}
+.editor-bottom [role="alert"] {
+  max-height: 18dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+/* Keep confirmation away from the preview button's previous tap target. */
+.book-actions[data-preview="true"] {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.book-actions[data-preview="true"] .primary {
+  order: -1;
 }

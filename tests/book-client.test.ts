@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  batchVisibilityPatch,
   canPublishBook,
+  canPublishSigner,
   copyBook,
   createShelfNotice,
   groupMatches,
@@ -104,6 +106,8 @@ test("only reviewed book fields reach the preview and signer publication require
     inscriptions: undefined,
   };
   assert.deepEqual(publicBookFields(saved), {
+    media_type: "book",
+    metadata: {},
     title: "雾港图鉴",
     original_title: null,
     creator: "陈南",
@@ -125,14 +129,21 @@ test("only reviewed book fields reach the preview and signer publication require
     visibilityPatch({ ...saved, signer_names: [], signer_name: null }, true),
     publish,
   );
-  for (const unsupported of [
-    { ...saved, has_images: true },
+  const illustrated = { ...saved, has_images: true };
+  assert.deepEqual(visibilityPatch(illustrated), publish);
+  assert.deepEqual(visibilityPatch(illustrated, true, "cover-1"), {
+    ...publish,
+    publish_signer: true,
+    cover_id: "cover-1",
+  });
+  for (const archive of [
     { ...saved, signer_editable: false },
     { ...saved, signer_names: ["签名人", "译者"] },
     { ...saved, inscriptions: ["私密题词"] },
   ]) {
-    assert.equal(canPublishBook(unsupported), false);
-    assert.throws(() => visibilityPatch(unsupported));
+    assert.equal(canPublishBook(archive), true);
+    assert.equal(canPublishSigner(archive), false);
+    assert.deepEqual(visibilityPatch(archive, true), publish);
   }
   assert.equal(canPublishBook(original), false);
   assert.deepEqual(visibilityPatch(original, true), { revision: 2, visibility: "private" });
@@ -155,4 +166,55 @@ test("success notices expire three seconds after the latest save, even for the s
   cancel();
   t.mock.timers.tick(3000);
   assert.equal(messages.at(-1), "已删除这一本");
+});
+
+test("all media can publish basic details without leaking archive metadata", () => {
+  const { original } = sampleBook();
+  for (const [media_type, expected] of [
+    ["book", {}],
+    ["other", {}],
+    ["vinyl", { rpm: "45", size: "7", color: "蓝", has_obi: false }],
+    ["game", { platform: "掌机", format: "卡带" }],
+    ["figure", { ip: "云", character: "雨", manufacturer: "花", line: "风", scale: "1/7" }],
+    ["gacha", { ip: "云", wave: "第二弹" }],
+  ] as const) {
+    const item: Book = {
+      ...original,
+      media_type,
+      visibility: "private",
+      has_images: true,
+      metadata: {
+        ...expected,
+        discogs_id: "private",
+        igdb_id: "private",
+        condition: "private",
+        box_status: "private",
+        jan_code: "private",
+        variants: [{ id: "secret", name: "private", secret: true, qty: 3 }],
+      },
+    };
+    assert.equal(canPublishBook(item), true);
+    assert.deepEqual(publicBookFields(item).metadata, expected);
+    assert.deepEqual(visibilityPatch(item, true), {
+      revision: 2,
+      visibility: "public",
+      confirm_public: true,
+      publish_signer: false,
+    });
+  }
+});
+test("batch visibility sends only reviewed references and requires matching visibility", () => {
+  const { original } = sampleBook();
+  const item: Book = { ...original, visibility: "private", has_images: true };
+  const items = [{ id: "first", revision: 2 }];
+  assert.deepEqual(batchVisibilityPatch([item], "public"), {
+    items,
+    visibility: "public",
+    confirm_public: true,
+  });
+  assert.deepEqual(batchVisibilityPatch([original], "private"), { items, visibility: "private" });
+  const many = Array.from({ length: 101 }, (_, i) => ({ ...item, id: String(i) }));
+  assert.equal(batchVisibilityPatch(many.slice(0, 100), "public").items.length, 100);
+  for (const selection of [[], [item, original], many])
+    assert.throws(() => batchVisibilityPatch(selection, "public"));
 });

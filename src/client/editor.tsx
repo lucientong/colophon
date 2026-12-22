@@ -148,7 +148,7 @@ export function BookEditor({
           (error === "signature_conflict" || error === "image_conflict")
         ) {
           setStale(true);
-          setError("该藏品关联了图片或复杂签名档案，暂不能公开。请刷新收藏。");
+          setError("封面或签名档案已变更，请刷新收藏并重新预览。");
           return;
         }
         if (!input && (error === "signature_conflict" || error === "image_conflict")) {
@@ -217,13 +217,17 @@ export function BookEditor({
     if (preview && current) {
       return (
         <PublishPreview
+          session={session}
+          onExpire={onExpire}
           book={current}
           busy={busy}
           stale={stale}
           error={error}
           onBack={() => setPreview(false)}
           onRefresh={onRefresh}
-          onConfirm={(includeSigner) => void write(visibilityPatch(current, includeSigner))}
+          onConfirm={(includeSigner, coverId) =>
+            void write(visibilityPatch(current, includeSigner, coverId))
+          }
         />
       );
     }
@@ -272,6 +276,19 @@ export function BookEditor({
               {current && `#${current.id.slice(-6)}　`}
               {readOnly ? "已公开，转为私密后可编辑。" : "私密收藏，仅馆主可见。"}
             </p>
+            {canPublish && (
+              <button
+                className="primary"
+                type="button"
+                disabled={changed || busy || stale}
+                onClick={() => {
+                  setError("");
+                  setPreview(true);
+                }}
+              >
+                转为公开
+              </button>
+            )}
             {current && !readOnly && (
               <button
                 type="button"
@@ -291,25 +308,8 @@ export function BookEditor({
                 签名档案
               </button>
             )}
-            {canPublish && (
-              <button
-                type="button"
-                disabled={changed || busy || stale}
-                onClick={() => {
-                  setError("");
-                  setPreview(true);
-                }}
-              >
-                预览公开内容
-              </button>
-            )}
           </div>
-          {current && isBook && !readOnly && !canPublish && (
-            <p>关联图片或复杂签名档案的藏品暂不能公开。</p>
-          )}
-          {current && !readOnly && changed && (
-            <p>请先保存修改，再管理图片、签名档案{canPublish && "或预览公开内容"}。</p>
-          )}
+          {current && !readOnly && changed && <p>请先保存修改，再管理图片、签名档案或转为公开。</p>}
           {readOnly && <p>转为私密后，访客将无法再次查看该藏品。</p>}
           {receiving && <p>已选“已入库”，请核对版本后保存。</p>}
           {selection.mode === "copy" && <p>沿用版本信息，签名、位置和款式数量请另填。</p>}

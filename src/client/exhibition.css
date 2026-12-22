@@ -307,3 +307,37 @@
     inset: 30% 10% 64%;
   }
 }
+.study-volume:has(.public-art:not([data-media="book"]))::after {
+  display: none;
+}
+.study-object-label {
+  position: absolute;
+  bottom: 0;
+  background: #142a23e6;
+  color: #fff3d9;
+  padding: 0.3em;
+  box-sizing: border-box;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 14px var(--serif);
+}
+/* The top of the board starts at 86.4% of the repeating wood texture. */
+.study-shelves[data-mixed="true"] {
+  --row: clamp(200px, 68vw, 278px);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(135px, 46%), 1fr));
+  grid-auto-rows: var(--row);
+  gap: 0 8px;
+  justify-items: center;
+  padding-bottom: 0;
+  min-height: var(--row);
+}
+.study-shelves[data-mixed="true"] .study-feature {
+  align-items: end;
+  width: min(100%, 167px, calc(var(--row) * 0.602));
+  height: auto;
+  margin: 0 0 calc(var(--row) * 0.11);
+  min-width: 0;
+}

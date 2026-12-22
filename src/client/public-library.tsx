@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Binding } from "./binding.tsx";
+import { isMedia, type Media, mediaNames } from "../shared/media.ts";
 import { EditionSpread } from "./edition-spread.tsx";
 import { BookWall, Desk, EmptyStudy } from "./exhibition.tsx";
 import { exhibitionState } from "./exhibition-state.ts";
@@ -10,19 +10,23 @@ import {
   type PublicBook,
   type PublicDetail,
 } from "./public-books.ts";
+import { BookCover, PublicCover, usePublicImage } from "./public-cover.tsx";
+import { MediaDisplay } from "./public-media-display.tsx";
 import "./public-library.css";
 
 const batch = 24;
 
 function Detail({
-  id,
+  item,
   close,
   withdrawn,
 }: {
-  id: string;
+  item: PublicBook;
   close: () => void;
   withdrawn: () => void;
 }) {
+  const { id } = item;
+  const [showCover, setShowCover] = useState(false);
   const [page, setPage] = useState<"plate" | "edition">("edition");
   const dialog = useRef<HTMLDialogElement>(null);
   const [book, setBook] = useState<PublicDetail>();
@@ -53,38 +57,82 @@ function Detail({
     return () => controller.abort();
   }, [id, withdrawn, failed]);
 
+  const imageUrl = usePublicImage(book?.cover_id);
+  const media = (book ?? item).media_type ?? "book";
+  const loading = failed ? (
+    <>
+      <p role="alert">暂时无法读取详情。</p>
+      <button type="button" onClick={() => setFailed(false)}>
+        重试
+      </button>
+    </>
+  ) : (
+    <p role="status">正在读取详情…</p>
+  );
   return (
     <dialog
-      className="edition-dialog"
+      className={media === "book" ? "edition-dialog" : "library-detail"}
       ref={dialog}
-      aria-label="藏书详情"
+      aria-label={media === "book" ? "藏书详情" : "藏品详情"}
       onCancel={close}
       onKeyDown={(event) => {
-        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        if (media !== "book" || event.altKey || event.ctrlKey || event.metaKey) return;
         if (event.key === "ArrowLeft") setPage("plate");
         if (event.key === "ArrowRight") setPage("edition");
       }}
     >
-      <button type="button" className="edition-close" onClick={close} aria-label="关闭详情">
-        合上书　×
-      </button>
-      <EditionSpread
-        page={page}
-        setPage={setPage}
-        book={book}
-        cover={<Binding title={book?.title ?? "藏印"} />}
+      <div
+        className={
+          media === "book" ? "edition-close detail-actions" : "detail-actions public-close"
+        }
       >
-        {failed ? (
-          <>
-            <p role="alert">暂时无法读取详情。</p>
-            <button type="button" onClick={() => setFailed(false)}>
-              重试
-            </button>
-          </>
-        ) : (
-          <p role="status">正在读取详情…</p>
+        {media === "book" && imageUrl && (
+          <button type="button" onClick={() => setShowCover(!showCover)}>
+            {showCover ? "查看版本" : "查看封面"}
+          </button>
         )}
-      </EditionSpread>
+        <button type="button" onClick={close} aria-label="关闭详情">
+          {media === "book" ? "合上书" : "关闭"}　×
+        </button>
+      </div>
+      {showCover && imageUrl ? (
+        <div className="edition-stage">
+          <img
+            className="public-book-photo"
+            src={imageUrl}
+            alt={book?.title}
+            onError={() => setShowCover(false)}
+          />
+        </div>
+      ) : media === "book" ? (
+        <EditionSpread
+          page={page}
+          setPage={setPage}
+          book={book}
+          cover={<BookCover title={book?.title ?? "藏印"} imageUrl={imageUrl} />}
+        >
+          {loading}
+        </EditionSpread>
+      ) : book ? (
+        <>
+          <MediaDisplay book={{ ...book, media_type: media }} imageUrl={imageUrl} />
+          {book.original_title && <p>{book.original_title}</p>}
+          <p>
+            {[
+              book.creator,
+              book.publisher_or_label,
+              book.release_year,
+              ...(media === "other" ? [] : [book.region, book.edition_note]),
+              book.language,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+          {book.has_signed && <p>亲签　{book.signatures.map((s) => s.signer_name).join("、")}</p>}
+        </>
+      ) : (
+        loading
+      )}
     </dialog>
   );
 }
@@ -118,7 +166,7 @@ export function PublicLibrary() {
 
   function open(id: string) {
     setActive(id);
-    setSelected(id);
+    setSelected(books?.find((book) => book.id === id));
     setNotice("");
   }
 
@@ -126,7 +174,8 @@ export function PublicLibrary() {
   const [failed, setFailed] = useState(false);
   const pending = useRef<AbortController | null>(null);
   const [notice, setNotice] = useState("");
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState<PublicBook>();
+  const [media, setMedia] = useState<Media>();
   const [query, setQuery] = useState("");
   const [signed, setSigned] = useState(false);
   const [limit, setLimit] = useState(batch);
@@ -151,7 +200,7 @@ export function PublicLibrary() {
         if (!signal.aborted) setFailed(true);
       });
   }, []);
-  const withdrawn = useCallback(() => refresh("这本书已不再公开。"), [refresh]);
+  const withdrawn = useCallback(() => refresh("这件藏品已不再公开。"), [refresh]);
 
   useEffect(() => {
     refresh();
@@ -173,8 +222,8 @@ export function PublicLibrary() {
   }, [refresh]);
 
   const matches = useMemo(
-    () => books && filterPublicBooks(books, query, signed),
-    [books, query, signed],
+    () => books && filterPublicBooks(books, query, signed, media),
+    [books, query, signed, media],
   );
 
   function changeQuery(value: string) {
@@ -210,14 +259,16 @@ export function PublicLibrary() {
     );
   }
 
+  const mixed = books.some((book) => book.media_type && book.media_type !== "book");
+  const unit = mixed ? "件" : "本";
   const View = scene === "wall" ? BookWall : Desk;
   return (
     <section className="library">
       <div className="library-heading">
         <div>
-          <h1>公开书架</h1>
+          <h1>{mixed ? "公开馆藏" : "公开书架"}</h1>
           <p>
-            共 {books.length} 本　·　亲签 {books.filter((b) => b.has_signed).length} 本
+            共 {books.length} {unit}　·　亲签 {books.filter((b) => b.has_signed).length} {unit}
           </p>
         </div>
         <div className="library-modes">
@@ -247,8 +298,8 @@ export function PublicLibrary() {
             type="search"
             ref={input}
             autoComplete="off"
-            aria-label="搜索公开藏书"
-            placeholder="书名、作者、出版社"
+            aria-label={mixed ? "搜索公开馆藏" : "搜索公开藏书"}
+            placeholder={mixed ? "名称、创作者、平台、角色" : "书名、作者、出版社"}
             value={query}
             onChange={(e) => changeQuery(e.target.value)}
           />
@@ -291,10 +342,43 @@ export function PublicLibrary() {
           仅亲签
         </button>
       </search>
+      {(mixed || media) && (
+        <div className="library-media">
+          <button
+            type="button"
+            aria-pressed={!media}
+            onClick={() => {
+              setMedia(undefined);
+              changeQuery(query);
+            }}
+          >
+            全部
+          </button>
+          {Object.keys(mediaNames)
+            .filter(isMedia)
+            .map((key) => (
+              <button
+                type="button"
+                key={key}
+                aria-pressed={media === key}
+                onClick={() => {
+                  setMedia(key);
+                  changeQuery(query);
+                }}
+              >
+                {mediaNames[key]}
+              </button>
+            ))}
+        </div>
+      )}
       <div className="library-status" role="status">
         {notice}
-        {(signed || query.trim()) &&
-          (matches.length ? `找到 ${matches.length} 本` : "没有匹配的公开藏书")}
+        {(signed || media || query.trim()) &&
+          (matches.length
+            ? `找到 ${matches.length} ${unit}`
+            : mixed
+              ? "没有匹配的公开藏品"
+              : "没有匹配的公开藏书")}
       </div>
       <div className="library-results" ref={result}>
         {catalog ? (
@@ -310,11 +394,15 @@ export function PublicLibrary() {
                     open(book.id);
                   }}
                 >
-                  <Binding title={book.title} />
+                  <PublicCover book={book} />
                   {book.has_signed && <span className="library-seal">亲签</span>}
                   <strong>{book.title}</strong>
                   <span className="library-byline">
-                    {[book.creator, book.edition_note || book.release_year]
+                    {[
+                      mixed && mediaNames[book.media_type ?? "book"],
+                      book.creator,
+                      book.edition_note || book.release_year,
+                    ]
                       .filter(Boolean)
                       .join(" · ")}
                   </span>
@@ -323,7 +411,7 @@ export function PublicLibrary() {
             ))}
           </ul>
         ) : (
-          <View books={visible} current={current} open={open} pick={setActive} Binding={Binding} />
+          <View books={visible} current={current} open={open} pick={setActive} />
         )}
       </div>
       {matches.length > limit && (
@@ -332,7 +420,7 @@ export function PublicLibrary() {
         </button>
       )}
       {selected && (
-        <Detail id={selected} close={() => setSelected(undefined)} withdrawn={withdrawn} />
+        <Detail item={selected} close={() => setSelected(undefined)} withdrawn={withdrawn} />
       )}
     </section>
   );

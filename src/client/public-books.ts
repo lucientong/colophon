@@ -1,4 +1,10 @@
+import { isMedia, type Media, type Metadata, mediaNames, record } from "../shared/media.ts";
+import { publicMetadata } from "../shared/public-media.ts";
+
 export type PublicBook = {
+  media_type?: Media;
+  metadata?: Metadata;
+  cover_id?: string | null;
   id: string;
   title: string;
   original_title: string | null;
@@ -35,10 +41,18 @@ function publicFields(book: PublicBook): PublicBook {
     release_year,
     edition_note,
     has_signed,
+    media_type,
+    metadata,
+    cover_id,
   } = book;
   if (
+    (media_type !== undefined && !isMedia(media_type)) ||
+    (metadata !== undefined && !record(metadata)) ||
+    (cover_id != null &&
+      (typeof cover_id !== "string" || !cover_id || /^\.{1,2}$/.test(cover_id))) ||
     typeof id !== "string" ||
     !id ||
+    /^\.{1,2}$/.test(id) ||
     typeof title !== "string" ||
     !title ||
     typeof has_signed !== "boolean" ||
@@ -49,6 +63,8 @@ function publicFields(book: PublicBook): PublicBook {
   )
     throw new Error("Invalid public book");
   return {
+    ...(media_type && { media_type, metadata: publicMetadata(media_type, metadata) }),
+    ...(cover_id !== undefined && { cover_id }),
     id,
     title,
     original_title,
@@ -92,13 +108,24 @@ function fold(text: string) {
   return text.normalize("NFKC").toLowerCase().trim();
 }
 
-export function filterPublicBooks(books: PublicBook[], query: string, signed: boolean) {
+export function filterPublicBooks(
+  books: PublicBook[],
+  query: string,
+  signed: boolean,
+  media?: Media,
+) {
   const terms = fold(query).split(/\s+/);
   return books.filter((book) => {
+    if (media && (book.media_type ?? "book") !== media) return false;
     if (signed && !book.has_signed) return false;
     if (!terms[0]) return true;
     const content = fold(
       [
+        mediaNames[book.media_type ?? "book"],
+        ...Object.values(publicMetadata(book.media_type ?? "book", book.metadata)).filter(
+          (value) => typeof value === "string",
+        ),
+        book.metadata?.has_obi === undefined ? "" : book.metadata.has_obi ? "有侧标" : "无侧标",
         book.title,
         book.original_title,
         book.creator,
@@ -111,4 +138,11 @@ export function filterPublicBooks(books: PublicBook[], query: string, signed: bo
     );
     return terms.every((term) => content.includes(term));
   });
+}
+
+export async function loadPublicCover(id: string, size: "thumb" | "full", signal: AbortSignal) {
+  const response = await fetchPublic(`images/${encodeURIComponent(id)}?size=${size}`, signal);
+  if (!response.ok || response.headers.get("content-type") !== "image/webp")
+    throw new Error("Cover unavailable");
+  return response.blob();
 }

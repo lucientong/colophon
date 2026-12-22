@@ -107,12 +107,12 @@ main:has(.library) {
   padding: 0;
   text-align: left;
 }
-.library li strong {
+.library li button > strong {
   margin: 1rem 0 0.2rem;
   font: 600 20px / 1.45 var(--serif);
   letter-spacing: 0.045em;
 }
-.library li button:hover strong {
+.library li button:hover > strong {
   color: var(--accent);
 }
 .library-byline {
@@ -241,7 +241,7 @@ main:has(.library) {
     gap: 1.75rem 1.4rem;
     margin-top: 1.5rem;
   }
-  .library li strong {
+  .library li button > strong {
     font-size: 18px;
   }
   .library-byline {
@@ -285,7 +285,7 @@ main:has(.library) {
   color: var(--paper);
   background: var(--ink);
 }
-.library li button[aria-current="true"] strong {
+.library li button[aria-current="true"] > strong {
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 0.35em;
@@ -294,4 +294,94 @@ main:has(.library) {
   .library-heading p {
     font-size: 12px;
   }
+}
+.library-media {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  margin-top: 0.65rem;
+}
+.library .library-media button {
+  padding-inline: clamp(0.35rem, 1vw, 1rem);
+  border-radius: 5px;
+  font-size: 14px;
+}
+.library-media [aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.library-detail {
+  width: min(94vw, 680px);
+  padding: 0 clamp(10px, 2vw, 20px) 1.25rem;
+}
+.public-close {
+  margin-left: auto;
+  background: var(--paper);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+.public-art {
+  position: relative;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  aspect-ratio: 0.76;
+  width: 100%;
+  container-type: inline-size;
+}
+.library li .public-art {
+  align-items: center;
+}
+.photo-cover.library-cover {
+  object-fit: contain;
+  background: #202621;
+}
+.public-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  box-sizing: border-box;
+  border: 6px ridge #916743;
+  box-shadow: 0 3px 10px #24100675;
+  display: flex;
+  background: #232720;
+}
+.public-frame .object-print {
+  font-size: clamp(11px, 7cqw, 16px);
+  text-align: center;
+}
+.public-frame .object-photo {
+  position: absolute;
+  inset: 0;
+}
+.public-art[data-media="game"] .public-frame {
+  border: 4px solid #30465e;
+  border-top-width: 14px;
+  border-radius: 6px;
+  width: 86%;
+  aspect-ratio: 2 / 3;
+}
+.public-art[data-media="vinyl"] .public-frame {
+  aspect-ratio: 1;
+  border: 1px solid #d9c79f;
+}
+.public-art[data-media="gacha"] .public-frame {
+  aspect-ratio: 1;
+  border: 4px double #d9c79f;
+  border-radius: 6%;
+  overflow: hidden;
+}
+.public-art[data-media="other"] .public-frame {
+  border: 7px solid #efe3ca;
+  border-bottom-width: 22px;
+}
+.detail-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.8rem;
+}
+.public-book-photo {
+  max-width: 90vw;
+  max-height: var(--height);
 }

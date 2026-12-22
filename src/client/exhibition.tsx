@@ -1,6 +1,8 @@
-import { type ComponentType, useRef } from "react";
+import { useRef } from "react";
+import { mediaNames } from "../shared/media.ts";
 import { adjacentBook, swipeStep } from "./exhibition-state.ts";
 import type { PublicBook } from "./public-books.ts";
+import { PublicCover } from "./public-cover.tsx";
 import { StudyScene } from "./study-scene.tsx";
 import "./exhibition.css";
 
@@ -9,7 +11,6 @@ type Props = {
   current: number;
   pick: (id: string) => void;
   open: (id: string) => void;
-  Binding: ComponentType<{ title: string }>;
 };
 
 export function EmptyStudy() {
@@ -27,6 +28,7 @@ export function EmptyStudy() {
 
 function label(book: PublicBook) {
   return [
+    book.media_type && book.media_type !== "book" && mediaNames[book.media_type],
     book.title,
     book.creator,
     book.edition_note || book.release_year,
@@ -36,11 +38,12 @@ function label(book: PublicBook) {
     .join(" · ");
 }
 
-export function Desk({ books, current, pick, open, Binding }: Props) {
+export function Desk({ books, current, pick, open }: Props) {
   const start = useRef<React.Touch | undefined>(undefined);
   const swiped = useRef(false);
   const book = books[current];
   if (!book) return <StudyScene>{null}</StudyScene>;
+  const mixed = books.some((b) => b.media_type && b.media_type !== "book");
   const count = books.length;
   function adjacent(step: number) {
     return adjacentBook(books, current, step);
@@ -86,7 +89,11 @@ export function Desk({ books, current, pick, open, Binding }: Props) {
                 aria-current={step === 0}
                 data-side={step}
                 className="study-volume"
-                aria-label={step ? `移至中央 · ${label(item)}` : `翻开 · ${label(item)}`}
+                aria-label={
+                  step
+                    ? `移至中央 · ${label(item)}`
+                    : `${item.media_type && item.media_type !== "book" ? "查看" : "翻开"} · ${label(item)}`
+                }
                 aria-haspopup={!step && "dialog"}
                 onClick={(e) => {
                   if (step) pick(item.id);
@@ -96,7 +103,7 @@ export function Desk({ books, current, pick, open, Binding }: Props) {
                   }
                 }}
               >
-                <Binding title={item.title} />
+                <PublicCover book={item} />
                 {item.has_signed && <span className="library-seal">亲签</span>}
               </button>
             );
@@ -105,13 +112,13 @@ export function Desk({ books, current, pick, open, Binding }: Props) {
       </StudyScene>
       <div className="study-caption">
         {count > 1 && (
-          <button type="button" aria-label="上一本" onClick={() => move(-1)}>
+          <button type="button" aria-label={mixed ? "上一件" : "上一本"} onClick={() => move(-1)}>
             ‹
           </button>
         )}
         <div role="status">
           <small>
-            {current + 1} / {count}
+            {current + 1} / {count} {mixed && mediaNames[book.media_type ?? "book"]}
           </small>
           <h2>{book.title}</h2>
           <p>
@@ -126,11 +133,11 @@ export function Desk({ books, current, pick, open, Binding }: Props) {
               open(book.id);
             }}
           >
-            查看版本
+            {book.media_type && book.media_type !== "book" ? "查看详情" : "查看版本"}
           </button>
         </div>
         {count > 1 && (
-          <button type="button" aria-label="下一本" onClick={() => move(1)}>
+          <button type="button" aria-label={mixed ? "下一件" : "下一本"} onClick={() => move(1)}>
             ›
           </button>
         )}
@@ -139,12 +146,13 @@ export function Desk({ books, current, pick, open, Binding }: Props) {
   );
 }
 
-export function BookWall({ books, current, open, Binding }: Props) {
+export function BookWall({ books, current, open }: Props) {
+  const mixed = books.some((book) => (book.media_type ?? "book") !== "book");
   return (
-    <div className="study-shelves">
+    <div className="study-shelves" data-mixed={mixed}>
       {books.map((book, i) => {
         // Keep the face-out slot fixed so selecting a spine never reflows the rows.
-        const featured = i === 0;
+        const featured = mixed || i === 0 || !!book.cover_id;
         const seed = Array.from(book.title).reduce(
           (value, char) => (value * 31 + char.charCodeAt(0)) >>> 0,
           0,
@@ -173,7 +181,12 @@ export function BookWall({ books, current, open, Binding }: Props) {
               open(book.id);
             }}
           >
-            {featured ? <Binding title={book.title} /> : <span>{book.title}</span>}
+            {featured ? <PublicCover book={book} /> : <span>{book.title}</span>}
+            {book.cover_id && book.media_type && book.media_type !== "book" && (
+              <span className="study-object-label">
+                {mediaNames[book.media_type]} · {book.title}
+              </span>
+            )}
             {book.has_signed && <span className="library-seal">亲签</span>}
           </button>
         );
