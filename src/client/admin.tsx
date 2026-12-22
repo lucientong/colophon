@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import study from "./study.svg";
 
-type Status = "checking" | "ready" | "expired" | "unavailable" | "leaving";
+const Bookshelf = lazy(() => import("./bookshelf.tsx"));
+type Status =
+  "checking" | "expired" | "unavailable" | "leaving" | { csrfToken: string; signal: AbortSignal };
 
 function useSession() {
   const [status, setStatus] = useState<Status>("checking");
@@ -32,9 +34,10 @@ function useSession() {
           return;
         }
         if (!response.ok) throw new Error();
-        const { expiresAt } = await response.json();
+        const { expiresAt, csrfToken } = await response.json();
         if (controller.signal.aborted) return;
-        if (!Number.isSafeInteger(expiresAt)) throw new Error();
+        if (!Number.isSafeInteger(expiresAt) || typeof csrfToken !== "string" || !csrfToken)
+          throw new Error();
         const remaining = expiresAt * 1000 - Date.now();
         if (remaining <= 0) {
           setStatus("expired");
@@ -44,7 +47,7 @@ function useSession() {
           () => setStatus("expired"),
           Math.min(remaining, 2 ** 31 - 1),
         );
-        setStatus("ready");
+        setStatus({ csrfToken, signal: controller.signal });
       } catch {
         if (!controller.signal.aborted) setStatus("unavailable");
       }
@@ -72,6 +75,8 @@ function useSession() {
 export function Admin() {
   const [status, setStatus] = useSession();
 
+  const onExpire = useCallback(() => setStatus("expired"), [setStatus]);
+
   function signOut() {
     if (!window.confirm("退出会一并结束同一 Cloudflare Access 团队下其他应用的会话。确认退出？"))
       return;
@@ -79,18 +84,18 @@ export function Admin() {
     window.location.replace("/cdn-cgi/access/logout");
   }
 
+  if (typeof status === "object") {
+    return (
+      <Suspense fallback={<p>正在打开书房…</p>}>
+        <Bookshelf session={status} onExpire={onExpire} signOut={signOut} />
+      </Suspense>
+    );
+  }
+
   return (
     <section className="admin" aria-live="polite">
       <img className="study" src={study} alt="" width={560} height={308} />
       <h1>书房管理</h1>
-      {status === "ready" && (
-        <>
-          <p>馆主身份已验证</p>
-          <button type="button" onClick={signOut}>
-            退出登录
-          </button>
-        </>
-      )}
       {status === "checking" && <p>正在验证馆主身份…</p>}
       {status === "leaving" && <p>正在退出…</p>}
       {status === "expired" && (
