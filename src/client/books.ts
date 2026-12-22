@@ -1,4 +1,5 @@
 import { isMedia, metadataFor, validTags } from "../shared/media.ts";
+import { publicMetadata } from "../shared/public-media.ts";
 export function parseTags(value: string) {
   return Array.from(
     new Set(
@@ -140,11 +141,14 @@ export function groupMatches(books: Book[], query: string) {
 }
 
 export function canPublishBook(book: Book) {
+  return book.visibility === "private";
+}
+
+export function canPublishSigner(book: Book) {
   return (
-    book.media_type === "book" &&
-    book.visibility === "private" &&
+    canPublishBook(book) &&
+    !!book.signer_name &&
     book.signer_editable &&
-    !book.has_images &&
     book.signer_names.length <= 1 &&
     book.signer_name === (book.signer_names[0] ?? null) &&
     !book.inscriptions?.length
@@ -154,6 +158,8 @@ export function canPublishBook(book: Book) {
 // Never build a preview by subtracting private fields from the full record.
 export function publicBookFields(book: Book) {
   return {
+    media_type: book.media_type,
+    metadata: publicMetadata(book.media_type, book.metadata),
     title: book.title,
     original_title: book.original_title,
     creator: book.creator,
@@ -165,14 +171,24 @@ export function publicBookFields(book: Book) {
   };
 }
 
-export function visibilityPatch(book: Book, publishSigner = false) {
+export function visibilityPatch(book: Book, publishSigner = false, coverId?: string) {
   const { revision } = book;
   if (book.visibility === "public") return { revision, visibility: "private" } as const;
-  if (!canPublishBook(book)) throw new Error("Unsupported book archive");
   return {
     revision,
     visibility: "public",
     confirm_public: true,
-    publish_signer: !!book.signer_name && publishSigner,
+    publish_signer: publishSigner && canPublishSigner(book),
+    ...(book.has_images && coverId && { cover_id: coverId }),
   } as const;
+}
+
+export function batchVisibilityPatch(books: Book[], visibility: Book["visibility"]) {
+  if (!books.length || books.length > 100 || books.some((book) => book.visibility === visibility))
+    throw new Error("Invalid visibility selection");
+  return {
+    items: books.map(({ id, revision }) => ({ id, revision })),
+    visibility,
+    ...(visibility === "public" && { confirm_public: true }),
+  };
 }

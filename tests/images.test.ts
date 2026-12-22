@@ -136,7 +136,7 @@ async function add() {
   return id;
 }
 
-test("admin images and maintenance require Access and no public image route exists", async () => {
+test("admin images and maintenance require Access and owner URLs are never served by the visitor API", async () => {
   for (const [method, url] of [
     ["GET", path],
     ["GET", `${path}/x?size=full`],
@@ -211,7 +211,7 @@ test("replacement keeps signature intact, resets grant and only deletes obsolete
   body.set("caption", "新图");
   assert.deepEqual(await (await upload(body)).json(), {
     revision: 3,
-    images: [{ id, image_type: "cover", caption: "新图" }],
+    images: [{ id, image_type: "cover", caption: "新图", linked: true }],
   });
   assert.equal(db.prepare("SELECT image_id FROM signatures").get()?.image_id, id);
   assert.equal(db.prepare("SELECT is_public FROM item_images").get()?.is_public, 0);
@@ -317,4 +317,94 @@ test("delete survives bucket outage and retries without removing another item's 
   );
   assert.ok(old.every((key) => !files.has(key)));
   assert.equal(files.size, 2);
+});
+
+test("the anonymous image route checks parent, photo, type and signature links on every read", async () => {
+  const id = await add();
+  const read = async (size: string, status: number) => {
+    const res = await app.request(`/api/public/images/${id}?size=${size}`, {}, env);
+    assert.equal(res.status, status);
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    if (status === 200) {
+      assert.equal(res.headers.get("content-type"), "image/webp");
+      assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+      assert.deepEqual(Buffer.from(await res.arrayBuffer()), pixel);
+    } else assert.deepEqual(await res.json(), { error: "not_found" });
+  };
+  db.exec("UPDATE item_images SET is_public=1,caption='PRIVATE CAPTION'");
+  await read("thumb", 404);
+  db.exec("UPDATE items SET visibility='public' WHERE id='a'");
+  await read("thumb", 200);
+  await read("full", 200);
+  await read("original", 404);
+  const check = async (cover: string | null) => {
+    const res = await app.request("/api/public/items/a", {}, env);
+    const text = await res.text();
+    assert.doesNotMatch(text, /PRIVATE|r2_key|webp/);
+    assert.equal(JSON.parse(text).item.cover_id, cover);
+  };
+  await check(id);
+  db.exec("UPDATE item_images SET is_public=0");
+  await read("full", 404);
+  await check(null);
+  db.exec("UPDATE item_images SET image_type='detail'; UPDATE item_images SET is_public=1");
+  await read("thumb", 404);
+  await check(null);
+  db.exec("UPDATE item_images SET image_type='cover'; UPDATE item_images SET is_public=1");
+  db.prepare(
+    "INSERT INTO signatures(id,item_id,signer_name,image_id,is_public) VALUES ('s','a','示例',?,1)",
+  ).run(id);
+  await read("thumb", 404);
+  await check(null);
+  db.exec("DELETE FROM signatures; UPDATE item_images SET is_public=1");
+  await read("thumb", 200);
+  db.exec("UPDATE items SET visibility='private'");
+  await read("thumb", 404);
+  await read("full", 404);
+  db.exec("UPDATE items SET visibility='public'");
+  await read("thumb", 404);
+  await check(null);
+});
+test("visitor metadata is media-specific and does not serialize the archive", async () => {
+  const inputs = [
+    ["vinyl", { has_obi: false, color: "红色", rpm: "33", size: "12 inch" }],
+    ["figure", { ip: "海岸", scale: "1/8", character: "小鲸", manufacturer: "东岸", line: "春日" }],
+    ["game", { platform: "Switch", format: "实体卡" }],
+    ["gacha", { ip: "小鲸", wave: "第一弹" }],
+    ["other", {}],
+    ["book", {}],
+  ] as const;
+  db.exec("DELETE FROM items");
+  const insert = db.prepare(
+    "INSERT INTO items(id,title,media_type,visibility,extra_metadata,notes) VALUES(?,?,?,'public',?,'PRIVATE')",
+  );
+  for (const [type, expected] of inputs)
+    insert.run(
+      type,
+      type,
+      type,
+      JSON.stringify({
+        aliases: "PRIVATE",
+        variants: [{ qty: 6, name: "PRIVATE" }],
+        box_status: "PRIVATE",
+        discogs_id: "PRIVATE",
+        condition: "PRIVATE",
+        jan_code: "PRIVATE",
+        igdb_id: "PRIVATE",
+        ...expected,
+      }),
+    );
+  for (const path of ["/api/public/index", "/api/public/items"]) {
+    const text = await (await app.request(path, {}, env)).text();
+    assert.doesNotMatch(text, /PRIVATE|variants|extra_metadata|notes/);
+    const data = JSON.parse(text);
+    assert.equal(data.items.length, 6);
+    for (const [type, expected] of inputs) {
+      const row = data.items.find((item: { id: string }) => item.id === type);
+      assert.equal(row.media_type, type);
+      assert.deepEqual(row.metadata, expected);
+      const detail = await (await app.request(`/api/public/items/${type}`, {}, env)).json();
+      assert.deepEqual(detail, { item: { ...row, signatures: [] } });
+    }
+  }
 });

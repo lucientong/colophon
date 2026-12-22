@@ -1,0 +1,312 @@
+.media-display {
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.media-display .study-scene {
+  height: clamp(300px, 58vw, 430px);
+}
+.collector-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  container-type: size;
+}
+.collector-frame,
+.record-jacket {
+  position: absolute;
+  left: 50%;
+  bottom: 14%;
+  transform: translateX(-50%) perspective(900px) rotateX(-4deg) rotateY(-10deg);
+  transform-origin: center bottom;
+  box-shadow:
+    0 3px 4px #160f07a8,
+    -12px 10px 20px #21150e66;
+}
+.collector-frame {
+  display: flex;
+  flex-direction: column;
+  width: min(59cqw, 57cqh);
+  aspect-ratio: 4 / 5;
+  background: #f4e6c9;
+  padding: min(3cqw, 3.5cqh);
+  box-sizing: border-box;
+  border: 7px ridge #916743;
+  box-shadow:
+    inset 0 0 9px #5b3e2799,
+    4px 1px #503423,
+    -10px 14px 24px #1d1008a3;
+}
+.collector-frame[data-medium="other"] {
+  border: 0;
+  transform: translateX(-50%) rotate(-4deg);
+  box-shadow:
+    0 2px #ad9971,
+    -8px 10px 18px #2715098a;
+  padding-bottom: 8cqh;
+}
+.collector-frame[data-medium="gacha"] {
+  aspect-ratio: 1;
+  padding: 2cqh;
+  border: 3px double #86592e;
+  border-radius: 6%;
+}
+.collector-frame[data-medium="game"] {
+  --plastic: #353c45;
+  width: min(53cqw, 49cqh);
+  aspect-ratio: 2 / 3;
+  border: 0;
+  border-radius: 6px;
+  background: var(--plastic);
+  padding: 1.5% 0.8% 1% 1.1%;
+  box-shadow:
+    inset 0 2px 3px #ffffff9e,
+    inset 2px 0 3px #0008,
+    4px 1px var(--plastic),
+    -7px 8px 12px #24100682;
+}
+.collector-frame[data-platform="red"] {
+  --plastic: #ae271e;
+  aspect-ratio: 0.58;
+  width: min(48cqw, 43cqh);
+}
+.collector-frame[data-platform="blue"] {
+  --plastic: #1c508b;
+}
+.collector-frame[data-platform="green"] {
+  --plastic: #266039;
+}
+.case-band {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 0.5em 0.35em;
+  color: white;
+  font:
+    bold min(4cqw, 4.4cqh) system-ui,
+    sans-serif;
+}
+.collector-frame::after,
+.record-front::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(120deg, #fffee52e, transparent 40%, #fff2 40.5%, transparent 69%);
+  border-radius: inherit;
+}
+.object-print,
+.object-photo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+.object-photo {
+  background: #202621;
+}
+.object-print {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4em;
+  padding: 9% 7%;
+  box-sizing: border-box;
+  overflow: hidden;
+  font: min(3.1cqw, 3.5cqh) / 1.4 var(--serif);
+  background:
+    radial-gradient(circle at 70% 34%, #ad4f32 0 14%, transparent 14.4%),
+    repeating-radial-gradient(
+      ellipse at 40% 110%,
+      transparent 0 6px,
+      #f1d49244 7px,
+      transparent 8px
+    ),
+    linear-gradient(144deg, #23403f, #102f29 60%, #235350);
+  color: #fff2cf;
+  outline: 1px solid #f1d4928c;
+  outline-offset: -6px;
+}
+.object-print strong,
+.object-print small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.object-print strong {
+  font-size: 1.7em;
+  text-shadow: 0 1px 4px #001a12;
+}
+.object-print small {
+  -webkit-line-clamp: 1;
+}
+.record-sleeve {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  padding: 0;
+  width: 100%;
+}
+.record-jacket {
+  width: min(55cqw, 62cqh);
+  aspect-ratio: 1;
+  pointer-events: auto;
+  bottom: 20%;
+  transform: translateX(-50%) perspective(900px) rotateY(6deg);
+}
+.record-front,
+.record-disc {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  box-shadow: 0 2px 3px #150f0bb3;
+}
+.record-front {
+  overflow: hidden;
+  border-left: 2px solid #ead8af;
+}
+.record-obi {
+  position: absolute;
+  top: 0;
+  left: 3%;
+  height: 100%;
+  width: 14%;
+  box-sizing: border-box;
+  writing-mode: vertical-rl;
+  text-align: start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 8% 0;
+  background: linear-gradient(90deg, #d3b488, #f9e9bd 16%, #efce9e);
+  color: #84351c;
+  font: 700 min(4cqw, 4.6cqh) / 1.7 var(--serif);
+  letter-spacing: 0.18em;
+  box-shadow: 1px 0 4px #180b0873;
+  border-top: 2cqh solid #963721;
+}
+.record-disc {
+  inset: 2%;
+  border-radius: 50%;
+  background:
+    repeating-conic-gradient(
+      from 25deg,
+      transparent 0 43deg,
+      #dbe9ff45 60deg,
+      transparent 85deg 180deg
+    ),
+    repeating-radial-gradient(#090b0c 0 1px, #252628 1.6px, #0d0e11 2.4px);
+  place-items: center;
+  justify-content: center;
+  box-shadow:
+    inset 0 0 0 3px #0c0d10,
+    0 3px 6px #150d09aa;
+}
+.record-disc > span {
+  display: grid;
+  justify-items: center;
+  width: 34%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(#171411 5%, #e9bb83 6%, #c76746 7% 64%, #a74728 66%);
+  padding: 6% 3%;
+  box-sizing: border-box;
+  font:
+    700 min(2.8cqw, 3cqh) Georgia,
+    serif;
+  color: #331d17;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.record-sleeve[aria-pressed="true"] .record-jacket {
+  transform: translateX(-80%) perspective(900px) rotateY(6deg);
+}
+.record-sleeve[aria-pressed="true"] .record-disc {
+  translate: 65% 0;
+  rotate: 630deg;
+}
+.record-action {
+  position: absolute;
+  bottom: 2%;
+  pointer-events: auto;
+  border-radius: 4px;
+  padding: 0 1.2em;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 3px 9px #1406006b;
+}
+.record-sleeve:focus-visible .record-action {
+  outline: 3px solid var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .record-jacket,
+  .record-disc {
+    transition:
+      transform 0.62s ease,
+      translate 0.62s ease,
+      rotate 0.7s ease-out;
+  }
+  .record-sleeve[aria-pressed="true"] .record-disc {
+    transition:
+      translate 0.62s ease,
+      rotate 3.1s cubic-bezier(0.13, 0.45, 0.34, 1);
+  }
+}
+.object-caption {
+  margin: 1rem auto 0.5rem;
+  line-height: 1.55;
+}
+.object-caption > span {
+  color: var(--accent);
+  font-size: 14px;
+  margin-right: 0.8em;
+}
+.object-caption strong {
+  font: 600 21px var(--serif);
+}
+.object-caption p {
+  color: var(--soft);
+  font-size: 14px;
+}
+.library .object-print[data-medium="game"] {
+  background:
+    repeating-linear-gradient(0deg, #14293b33 0 1px, transparent 1px 4px),
+    linear-gradient(
+      135deg,
+      transparent 60%,
+      #95bdd33b 60% 68%,
+      transparent 68% 72%,
+      #95bdd320 72% 80%,
+      transparent 80%
+    ),
+    linear-gradient(140deg, #526d82, #22304a 70%);
+}
+.library .object-print[data-medium="figure"] {
+  background:
+    repeating-linear-gradient(90deg, #edcf9d12 0 1px, transparent 1px 3px),
+    radial-gradient(
+      ellipse at 50% 48%,
+      transparent 52%,
+      #e4c09a66 52.5%,
+      transparent 54%,
+      #401e2166 55%
+    ),
+    linear-gradient(160deg, #965f4e, #593138);
+}
+.library .object-print[data-medium="gacha"] {
+  background:
+    radial-gradient(circle, #ffe2c029 1px, transparent 1.5px) 0 0 / 10px 10px,
+    radial-gradient(circle at 78% 80%, #fbd6b32e 0 18%, transparent 18.5%),
+    radial-gradient(circle at 23% 25%, #fbd6b31f 0 14%, transparent 14.5%),
+    linear-gradient(135deg, #78617e, #473951);
+}
+.library .object-print[data-medium="other"] {
+  background:
+    repeating-linear-gradient(12deg, #fce6bc0d 0 1px, transparent 1px 3px),
+    linear-gradient(148deg, transparent 60%, #4a4d3a 60.5%),
+    linear-gradient(30deg, #5e5b41 36%, transparent 36.5%), linear-gradient(#665435, #a37f51);
+}

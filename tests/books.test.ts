@@ -355,6 +355,9 @@ test("visitors see the exact book allowlist and only the explicitly shared signe
   const path = `/items/${item.id}`;
   const visible = {
     id: item.id,
+    media_type: "book",
+    metadata: {},
+    cover_id: null,
     title: item.title,
     creator: "陆川",
     original_title: "Fog",
@@ -437,24 +440,11 @@ test("visibility needs an independent, authenticated request with exact consent 
   assert.equal((await visitor(path)).item.has_signed, true);
 });
 
-test("images or protected signatures block publishing without partial changes; withdrawal still works", async () => {
+test("legacy public signatures expose only names and withdrawal clears every grant", async () => {
   const item = await add({ signer_name: "甲" });
   const path = `/items/${item.id}`;
-  db.exec("UPDATE signatures SET inscription='秘密题词'");
-  for (const grant of [true, false]) {
-    const res = await request("PATCH", path, publish(1, grant), 409);
-    assert.deepEqual(await res.json(), { error: "signature_conflict" });
-  }
-  db.exec(`
-    UPDATE signatures SET inscription=NULL;
-    INSERT INTO item_images(id,item_id,image_type,r2_key,thumb_r2_key)
-      SELECT 'pic',id,'detail','private.webp','thumb.webp' FROM items;
-  `);
-  assert.equal((await (await request("GET", path)).json()).item.has_images, true);
-  const res = await request("PATCH", path, publish(1, true), 409);
-  assert.deepEqual(await res.json(), { error: "image_conflict" });
-  assert.equal(db.prepare("SELECT is_public FROM signatures").get()?.is_public, 0);
-  assert.deepEqual(await visitor("/items"), { items: [] });
+  db.exec(`INSERT INTO item_images(id,item_id,image_type,r2_key,thumb_r2_key)
+      SELECT 'pic',id,'detail','private.webp','thumb.webp' FROM items;`);
   db.exec(`
     UPDATE items SET visibility='public', acquired_price_minor=400;
     UPDATE item_images SET is_public=1;
@@ -470,12 +460,8 @@ test("images or protected signatures block publishing without partial changes; w
   assert.deepEqual(await visitor(path, 404), { error: "not_found" });
 });
 
-test("only books are published, anonymous clients distinguish unavailable storage from empty results", async () => {
-  db.exec(
-    "INSERT INTO items(id,media_type,title,visibility) VALUES ('vinyl','vinyl','其他','public')",
-  );
+test("anonymous clients distinguish unavailable storage from empty results", async () => {
   assert.deepEqual(await visitor("/items"), { items: [] });
-  assert.deepEqual(await visitor("/items/vinyl", 404), { error: "not_found" });
   const item = await add();
   const path = `/items/${item.id}`;
   await request("PATCH", path, publish(1, true), 409);
@@ -507,15 +493,18 @@ test("six owner media use dedicated metadata and keep private fields out of publ
     assert.deepEqual(item.tags, ["珍藏"]);
     const path = `/items/${item.id}`;
     await request("PATCH", path, { revision: 1, media_type: "book" }, 400);
-    if (media_type !== "book")
-      await request(
-        "PATCH",
-        path,
-        { revision: 1, visibility: "public", confirm_public: true, publish_signer: false },
-        409,
-      );
+    await request("PATCH", path, publish(1, false));
+    const visible = (await visitor(path)).item;
+    assert.equal(visible.media_type, media_type);
+    assert.equal(visible.cover_id, null);
+    assert.equal("tags" in visible, false);
+    assert.deepEqual(
+      visible.metadata,
+      media_type === "figure" ? { character: "鲸" } : media_type === "gacha" ? {} : metadata,
+    );
+    await request("PATCH", path, { revision: 2, visibility: "private" });
     await visitor(path, 404);
-    await request("DELETE", path, { revision: 1 }, 204);
+    await request("DELETE", path, { revision: 3 }, 204);
   }
 });
 
@@ -597,4 +586,131 @@ test("batch checks owner session, each revision and visibility before changing a
     409,
   );
   assert.equal(db.prepare("SELECT count(*) n FROM item_tags").get()?.n, 5);
+});
+
+test("only a selected, owned, unlinked cover is granted independently of the signer", async () => {
+  const { id } = await add({ media_type: "vinyl", signer_name: "甲" });
+  const path = `/items/${id}`;
+  db.exec(`
+    INSERT INTO item_images(id,item_id,image_type,r2_key,thumb_r2_key)
+      SELECT 'cover',id,'cover','c','ct' FROM items;
+    INSERT INTO item_images(id,item_id,image_type,r2_key,thumb_r2_key,is_public)
+      SELECT 'detail',id,'detail','d','dt',1 FROM items;
+    INSERT INTO items(id,media_type,title) VALUES('other','game','另一件');
+    INSERT INTO item_images(id,item_id,image_type,r2_key,thumb_r2_key)
+      VALUES('foreign','other','cover','f','ft');
+    UPDATE signatures SET image_id='cover',inscription='保密',is_public=1;
+  `);
+  for (const cover_id of [null, "", false, 1, " "])
+    await request("PATCH", path, { ...publish(1, false), cover_id }, 400);
+  for (const cover_id of ["cover", "detail", "foreign", "missing"]) {
+    const failed = await request("PATCH", path, { ...publish(1, false), cover_id }, 409);
+    assert.deepEqual(await failed.json(), { error: "image_conflict" });
+  }
+  const failed = await request("PATCH", path, publish(1, true), 409);
+  assert.deepEqual(await failed.json(), { error: "signature_conflict" });
+  assert.equal(db.prepare("SELECT is_public FROM signatures").get()?.is_public, 1);
+  assert.equal(
+    db.prepare("SELECT is_public FROM item_images WHERE id='detail'").get()?.is_public,
+    1,
+  );
+  await request("PATCH", path, publish(1, false));
+  assert.equal(db.prepare("SELECT sum(is_public) n FROM item_images").get()?.n, 0);
+  assert.equal(db.prepare("SELECT is_public FROM signatures").get()?.is_public, 0);
+  await request("PATCH", path, { revision: 2, visibility: "private", cover_id: "cover" }, 400);
+  await request("PATCH", path, { revision: 2, visibility: "private" });
+  db.exec("UPDATE signatures SET image_id=NULL, inscription=NULL");
+  await request("PATCH", path, { ...publish(3, true), cover_id: "cover" });
+  assert.deepEqual(
+    db
+      .prepare("SELECT id FROM item_images WHERE is_public=1")
+      .all()
+      .map((row) => row.id),
+    ["cover"],
+  );
+  assert.equal(db.prepare("SELECT is_public FROM signatures").get()?.is_public, 1);
+  await request("PATCH", path, { revision: 4, visibility: "private" });
+  assert.equal(db.prepare("SELECT sum(is_public) n FROM item_images").get()?.n, 0);
+});
+
+test("batch publication requires explicit consent and applies all revisions or none", async () => {
+  const items = [
+    { id: "a", revision: 1 },
+    { id: "b", revision: 1 },
+  ];
+  db.exec(`
+    INSERT INTO items(id,media_type,title) VALUES('a','vinyl','甲'),('b','game','乙'),('c','other','丙');
+    INSERT INTO signatures(id,item_id,signer_name,is_public,story_note) SELECT 's'||id,id,'签名',1,'秘密' FROM items;
+    INSERT INTO item_images(id,item_id,image_type,r2_key,thumb_r2_key,is_public)
+      SELECT 'i'||id,id,'cover','c'||id,'t'||id,1 FROM items;
+  `);
+  const body = { items, visibility: "public", confirm_public: true };
+  for (const bad of [
+    { items, visibility: "public" },
+    { ...body, confirm_public: false },
+    { ...body, visibility: "private" },
+    { ...body, cover_id: "ia" },
+    { ...body, publish_signer: false },
+    { ...body, tags: [] },
+    { items, visibility: "private", shelf_location: null },
+    { ...body, items: [] },
+    { ...body, items: Array.from({ length: 101 }, (_, i) => ({ id: String(i), revision: 1 })) },
+  ])
+    await request("PATCH", "/batch", bad, 400);
+  const grants = () =>
+    ["signatures", "item_images"].map(
+      (table) =>
+        db
+          .prepare(
+            `SELECT group_concat(item_id ORDER BY item_id) ids FROM ${table} WHERE is_public=1`,
+          )
+          .get()?.ids,
+    );
+  const stale = await request(
+    "PATCH",
+    "/batch",
+    { ...body, items: [items[0], { id: "b", revision: 2 }, { id: "missing", revision: 1 }] },
+    409,
+  );
+  assert.deepEqual(await stale.json(), {
+    error: "revision_conflict",
+    conflicts: [{ id: "b" }, { id: "missing" }],
+  });
+  assert.deepEqual(grants(), ["a,b,c", "a,b,c"]);
+  await request("PATCH", "/batch", body, 204);
+  assert.deepEqual(grants(), ["c", "c"]);
+  const published = items.map(({ id }) => ({ id, revision: 2 }));
+  await request("PATCH", "/batch", { ...body, items: published }, 409);
+  db.exec("UPDATE signatures SET is_public=1; UPDATE item_images SET is_public=1");
+  await request(
+    "PATCH",
+    "/batch",
+    { items: [...published, { id: "c", revision: 1 }], visibility: "private" },
+    409,
+  );
+  assert.deepEqual(grants(), ["a,b,c", "a,b,c"]);
+  await request("PATCH", "/batch", { items: published, visibility: "private" }, 204);
+  assert.deepEqual(grants(), ["c", "c"]);
+  assert.equal(
+    db.prepare("SELECT count(*) n FROM items WHERE visibility='private' AND revision=3").get()?.n,
+    2,
+  );
+});
+
+test("the maximum batch publishes and withdraws all 100 items", async () => {
+  const items = Array.from({ length: 100 }, (_, i) => ({ id: String(i), revision: 1 }));
+  db.prepare(
+    "INSERT INTO items(id,media_type,title) SELECT value->>'$.id','other','藏品' FROM json_each(?)",
+  ).run(JSON.stringify(items));
+  for (const visibility of ["public", "private"]) {
+    const confirm_public = visibility === "public" ? true : undefined;
+    await request("PATCH", "/batch", { items, visibility, confirm_public }, 204);
+    for (const item of items) item.revision++;
+    assert.equal(
+      db
+        .prepare("SELECT count(*) n FROM items WHERE visibility=? AND revision=?")
+        .get(visibility, visibility === "public" ? 2 : 3)?.n,
+      100,
+    );
+  }
 });
