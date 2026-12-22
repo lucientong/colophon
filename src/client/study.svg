@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 308">
+  <title>台灯、书籍、黑胶唱片与花瓶</title>
+  <defs>
+    <filter id="paper" x="0" y="0" width="100%" height="100%">
+      <feTurbulence baseFrequency=".72" numOctaves="3" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+      <feComposite in2="SourceGraphic" operator="in"/>
+      <feBlend in2="SourceGraphic" mode="soft-light"/>
+    </filter>
+    <pattern id="pages" width="30" height="3" patternUnits="userSpaceOnUse">
+      <path d="M0 2h24" stroke="#b58d5b" stroke-width=".6"/>
+    </pattern>
+    <path id="leaf" d="M0 0Q8-27 44-24Q29-3 0 0" fill="#637968"/>
+    <path id="star" d="M0-9Q0 0 7 0Q0 0 0 9Q0 0-7 0Q0 0 0-9" fill="#b4793f"/>
+  </defs>
+  <g filter="url(#paper)">
+    <circle cx="282" cy="147" r="132" fill="#edd3a0" opacity=".55"/>
+    <use href="#star" x="413" y="100"/>
+    <use href="#star" x="71" y="162"/>
+    <use href="#star" x="85" y="145" transform="translate(43 73) scale(.5)"/>
+    <ellipse cx="287" cy="271" rx="258" ry="11" fill="#6a4c2f" opacity=".16"/>
+    <g fill="none" stroke="#786440" stroke-width="1.4">
+      <path d="M13 270h530M62 277h133m202 0h87M274 283h84"/>
+    </g>
+    <!-- Ceramic bud vase -->
+    <path fill="none" stroke="#45594c" stroke-width="2.4" d="M457 216q-3-58-43-89m42 70q-8-33 26-93m-24 107q2-44 40-54"/>
+    <use href="#leaf" transform="translate(453 185) scale(-1.1 1)"/>
+    <use href="#leaf" transform="translate(462 185) rotate(-25) scale(1.2 .9)"/>
+    <use href="#leaf" transform="translate(462 147) rotate(-55) scale(.8 1)"/>
+    <use href="#leaf" transform="translate(431 145) rotate(-103) scale(.8 .85)"/>
+    <use href="#leaf" transform="translate(470 129) rotate(-12)"/>
+    <use href="#leaf" transform="translate(483 166) rotate(26) scale(.9 .7)"/>
+    <path fill="#b45c40" d="M445 197h24l-1 16c35 17 23 50 3 56h-28c-20-6-32-39 3-56Z"/>
+    <path fill="#853d2e" d="M468 213c35 17 23 50 3 56h-22c32-14 28-44 19-56"/>
+    <path d="M445 203h24m-38 29q26 8 52 0m-54 7q28 8 56 0" stroke="#f4d397" fill="none" stroke-width="2"/>
+    <!-- Record and cloth-bound spines -->
+    <circle cx="344" cy="184" r="85" fill="#273532"/>
+    <g fill="none" stroke="#9c9d86" stroke-width=".7" opacity=".8">
+      <circle cx="344" cy="184" r="80"/>
+      <circle cx="344" cy="184" r="76"/>
+      <circle cx="344" cy="184" r="73"/>
+      <circle cx="344" cy="184" r="69"/>
+      <circle cx="344" cy="184" r="65"/>
+      <circle cx="344" cy="184" r="61"/>
+      <circle cx="344" cy="184" r="56"/>
+      <circle cx="344" cy="184" r="52"/>
+      <circle cx="344" cy="184" r="48"/>
+      <circle cx="344" cy="184" r="42"/>
+      <circle cx="344" cy="184" r="39"/>
+      <circle cx="344" cy="184" r="35"/>
+    </g>
+    <path d="M344 184l36-76q21 10 33 28Zm0 0-36 76q-21-10-33-28Z" fill="#ecead3" opacity=".19"/>
+    <circle cx="344" cy="184" r="30" fill="#cc673f"/>
+    <circle cx="344" cy="184" r="25" fill="none" stroke="#f4cb88"/>
+    <circle cx="344" cy="184" r="4" fill="#f9e4be"/>
+    <path stroke="#edd19c" stroke-width="2" d="M330 174h28m-23-4h18m-20 26h22"/>
+    <rect x="175" y="128" width="30" height="141" rx="3" fill="#c7853d"/>
+    <rect x="205" y="102" width="42" height="167" rx="3" fill="#a34c38"/>
+    <rect x="247" y="119" width="22" height="150" rx="3" fill="#61796c"/>
+    <path stroke="#f4d6a1" stroke-width="2.4" d="M178 142h24m-24 5h24m8-32h32m-32 6h32m-32 132h32m-32 5h32m-16-116v64m-5-64v45m32-53h10m-10 4h10m-10 116h10"/>
+    <path fill="#f1c488" d="m226 222 6 9-6 9-6-9z"/>
+    <g transform="translate(268 136) rotate(-15)">
+      <rect width="30" height="137" rx="2" fill="#d8b476"/>
+      <path fill="#8e402e" d="M0 10h30v27H0z"/>
+      <path stroke="#6b5836" stroke-width="2" d="M3 42h24M3 123h24m-24 5h24"/>
+    </g>
+    <!-- Reading lamp -->
+    <path fill="none" stroke="#28453f" stroke-width="8" d="m118 257-35-146 87-65 14 13"/>
+    <path fill="none" stroke="#517269" stroke-width="3" d="m131 259-35-144 80-61"/>
+    <path d="M66 269v-8q57-22 111 0v8" fill="#28453f"/>
+    <circle cx="85" cy="111" r="12" fill="#29453e"/>
+    <circle cx="85" cy="111" r="5" fill="#d8a953"/>
+    <g transform="translate(185 63) rotate(-27)">
+      <path d="M-14 0v-21q14-4 28 0V0" fill="#bf8947"/>
+      <path fill="#2c514b" d="M-59 37Q-38-12 0-10Q41-9 59 37Z"/>
+      <path fill="#54786b" d="M-49 31Q-33-4-2-6Q-20 0-25 31"/>
+      <ellipse cy="37" rx="59" ry="8" fill="#dfab58" stroke="#28453f" stroke-width="3"/>
+      <path d="M-15 38a15 15 0 0 0 30 0Z" fill="#fff2c8"/>
+    </g>
+    <!-- Books laid flat -->
+    <path fill="#edcd95" d="M113 246h114v21H113z"/>
+    <path fill="url(#pages)" d="M113 246h114v21H113z"/>
+    <path fill="none" stroke="#354f49" stroke-width="5" d="M229 267H112q-12-11 0-22h117"/>
+    <path fill="#f0dda9" d="M123 228h92v13h-92Z"/>
+    <path fill="none" stroke="#a5523e" stroke-width="4" d="M122 228h94q8 6 0 13h-94"/>
+    <path fill="#b45634" d="M144 233h11v21l-5-4-6 4Z"/>
+    <path d="M330 268h63l11-7h-72Z" fill="#ba8c45"/>
+  </g>
+</svg>
