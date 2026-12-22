@@ -29,3 +29,5 @@ npm run preview
 ```
 
 提交规范检查默认比较当前分支与 `origin/master`。构建会先执行 `npm run typecheck`，再将前端输出至 `dist/`。Hono 入口为 `src/server/app.ts`，生产环境需要额外配置服务端路由。
+
+[Cloudflare 本地验收、预览部署与回退](docs/preview.md)

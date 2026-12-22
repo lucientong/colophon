@@ -1,0 +1,90 @@
+import { readFileSync, realpathSync } from "node:fs";
+import { isAbsolute, relative, sep } from "node:path";
+import { bindings, defineConfig } from "cf/config";
+
+const localDB = "00000000-0000-4000-8000-000000000000";
+
+function required(key: string) {
+  const value = process.env[key]?.trim();
+  if (!value) throw new Error(`Missing ${key}`);
+  return value;
+}
+
+function preview() {
+  const accountId = required("PREVIEW_ACCOUNT_ID");
+  const id = required("PREVIEW_D1_ID");
+  if (!/^[a-f0-9]{32}$/.test(accountId) || accountId === "0".repeat(32)) {
+    throw new Error("Invalid PREVIEW_ACCOUNT_ID");
+  }
+  if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id) || id === localDB) {
+    throw new Error("Invalid PREVIEW_D1_ID");
+  }
+
+  // Validate only. Supply the same external file to cf --secrets-file at deploy time.
+  const path = required("PREVIEW_SECRETS_FILE");
+  try {
+    const external = relative(realpathSync("."), realpathSync(path));
+    if (!isAbsolute(path) || !external.startsWith(`..${sep}`)) {
+      throw new Error();
+    }
+    const secrets = JSON.parse(readFileSync(path, "utf8"));
+    if (
+      Object.keys(secrets).length !== 5 ||
+      !Object.values(secrets).every((value) => typeof value === "string" && value.trim()) ||
+      !/^https:\/\/[a-z0-9.-]+$/.test(secrets.ADMIN_ORIGIN ?? "") ||
+      !/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(secrets.ACCESS_TEAM_DOMAIN ?? "") ||
+      !secrets.ACCESS_AUD ||
+      !secrets.OWNER_EMAIL?.includes("@") ||
+      !secrets.CSRF_SECRET ||
+      secrets.CSRF_SECRET.trim().length < 32
+    )
+      throw new Error();
+  } catch {
+    // A JSON parser error may include an excerpt of the input.
+    throw new Error("Expected an external PREVIEW_SECRETS_FILE with all five Access settings");
+  }
+
+  return { accountId, id, name: "colophon-preview" };
+}
+
+export default defineConfig(({ mode }) => {
+  // Account-level CLI commands don't select a Worker. Never default a build to production.
+  if (!mode) return {};
+  if (mode !== "cf-local" && mode !== "cf-preview") throw new Error("Unsupported Worker mode");
+  const target =
+    mode === "cf-preview"
+      ? preview()
+      : {
+          name: "colophon-local",
+          id: localDB,
+          accountId: "0".repeat(32),
+        };
+  return {
+    accountId: target.accountId,
+    worker: {
+      name: target.name,
+      compatibilityDate: "2026-12-22",
+      entrypoint: "./src/server/app.ts",
+      workersDev: false,
+      previewUrls: false,
+      assets: {
+        notFoundHandling: "single-page-application",
+        runWorkerFirst: ["/api", "/api/*", "/admin", "/admin/*"],
+      },
+      env: {
+        ASSETS: bindings.assets(),
+        DB: bindings.d1({ id: target.id, dev: { remote: false } }),
+        PHOTOS: bindings.r2({ name: `${target.name}-photos`, dev: { remote: false } }),
+        ...(mode === "cf-preview"
+          ? {
+              ADMIN_ORIGIN: bindings.secret(),
+              ACCESS_TEAM_DOMAIN: bindings.secret(),
+              ACCESS_AUD: bindings.secret(),
+              OWNER_EMAIL: bindings.secret(),
+              CSRF_SECRET: bindings.secret(),
+            }
+          : {}),
+      },
+    },
+  };
+});
