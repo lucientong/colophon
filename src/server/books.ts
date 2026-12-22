@@ -1,6 +1,8 @@
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { type Book, bookStatuses, bookTextLimits, parseIdentifier } from "../shared/books.ts";
+import { isMedia, type Media, metadataFor, validTags } from "../shared/media.ts";
+import { editBatch, replaceTags } from "./batch.ts";
 
 type Value = string | number | null;
 type Result = { results: unknown[] };
@@ -20,6 +22,7 @@ const limit = bodyLimit({
   onError: (c) => c.json({ error: "invalid_input" }, 413),
 });
 
+books.patch("/batch", limit, editBatch);
 async function input(c: Context<BookEnv>) {
   if (!/^application\/json(?:;|$)/i.test(c.req.header("Content-Type") ?? "")) return;
   const body = await c.req.json<unknown>().catch(() => null);
@@ -48,13 +51,24 @@ async function input(c: Context<BookEnv>) {
   let signer: string | null | undefined;
   let aliases: string | null | undefined;
   const method = c.req.method;
+  let media: Media = "book";
+  let tags: string[] | undefined;
+  let metadata: unknown;
 
   for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
     if (key === "revision" && method !== "POST") {
       if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) return;
       revision = value;
     } else if (method === "DELETE") return;
-    else if (key === "status") {
+    else if (key === "media_type" && method === "POST") {
+      if (!isMedia(value)) return;
+      media = value;
+    } else if (key === "tags") {
+      if (!validTags(value)) return;
+      tags = value;
+    } else if (key === "metadata") {
+      metadata = value;
+    } else if (key === "status") {
       if (typeof value !== "string" || !bookStatuses.some((status) => status === value)) return;
       values.status = value;
     } else if (key === "release_year") {
@@ -91,10 +105,12 @@ async function input(c: Context<BookEnv>) {
     method === "PATCH" &&
     signer === undefined &&
     aliases === undefined &&
+    tags === undefined &&
+    metadata === undefined &&
     !Object.keys(values).length
   )
     return;
-  return { values, revision, signer, aliases };
+  return { values, revision, signer, aliases, media, tags, metadata };
 }
 
 // The quick editor owns only its single, private M1 signature. Never rewrite a
@@ -118,22 +134,26 @@ function select(index = false) {
   CASE WHEN json_type(i.extra_metadata, '$.aliases')='text'
     THEN json_extract(i.extra_metadata, '$.aliases') END AS alias_text,
   ${index ? inscriptionColumn : ""}
+  i.extra_metadata AS archive,
+  (SELECT json_group_array(t.name) FROM tags t JOIN item_tags it ON it.tag_id=t.id WHERE it.item_id=i.id ORDER BY t.name) AS tag_names,
   i.creator, i.publisher_or_label, i.region, i.language, i.release_year, i.edition_note,
   i.identifier_value, i.identifier_norm, i.identifier_type, i.notes, i.shelf_location,
   i.status, i.created_at, i.updated_at, ${hasImages} AS has_images,
   (i.visibility='private' AND ${editable}) AS signer_editable,
   (SELECT json_group_array(s.signer_name) FROM signatures s WHERE s.item_id=i.id) AS names
-  FROM items i WHERE i.media_type='book'`;
+  FROM items i`;
 }
 
 function detail(db: Store, id: string) {
-  return db.prepare(`${select()} AND i.id=?`).bind(id);
+  return db.prepare(`${select()} WHERE i.id=?`).bind(id);
 }
 
 type Row = Omit<
   Book,
   "signer_editable" | "signer_name" | "signer_names" | "aliases" | "inscriptions" | "has_images"
 > & {
+  archive: string;
+  tag_names: string;
   alias_text: string | null;
   inscriptions_json?: string;
   names: string;
@@ -142,12 +162,24 @@ type Row = Omit<
 };
 
 function book(row: unknown): Book {
-  const { names, signer_editable, has_images, alias_text, inscriptions_json, ...fields } =
-    row as Row;
+  const {
+    archive,
+    tag_names,
+    names,
+    signer_editable,
+    has_images,
+    alias_text,
+    inscriptions_json,
+    ...fields
+  } = row as Row;
+  const metadata = metadataFor(fields.media_type, JSON.parse(archive), true);
+  const tags: string[] = JSON.parse(tag_names);
   const inscriptions: string[] = inscriptions_json ? JSON.parse(inscriptions_json) : [];
   const signer_names: string[] = JSON.parse(names);
   return {
     ...fields,
+    ...(metadata && Object.keys(metadata).length ? { metadata } : {}),
+    ...(tags.length ? { tags } : {}),
     ...(has_images ? { has_images: true } : {}),
     ...(alias_text && { aliases: alias_text }),
     ...(inscriptions.length > 0 && { inscriptions }),
@@ -176,14 +208,19 @@ books.post("/items", limit, async (c) => {
   if (!data?.values) return c.json({ error: "invalid_input" }, 400);
   const db = c.env.DB;
   const id = crypto.randomUUID();
-  if (data.aliases) data.values.extra_metadata = JSON.stringify({ aliases: data.aliases });
+  const metadata = metadataFor(data.media, data.metadata === undefined ? {} : data.metadata);
+  if (!metadata || (data.metadata !== undefined && !Object.keys(metadata).length))
+    return c.json({ error: "invalid_input" }, 400);
+  data.values.extra_metadata = JSON.stringify({ ...metadata, aliases: data.aliases ?? undefined });
+  data.values.media_type = data.media;
   const keys = Object.keys(data.values);
   const batch = [
     db
-      .prepare(`INSERT INTO items (id,media_type,${keys.join(",")})
-      VALUES (?,'book',${keys.map(() => "?").join(",")})`)
+      .prepare(`INSERT INTO items (id,${keys.join(",")})
+      VALUES (?,${keys.map(() => "?").join(",")})`)
       .bind(id, ...Object.values(data.values)),
   ];
+  if (data.tags) batch.push(...replaceTags(db, data.tags, "SELECT ? AS id", [id]));
   if (data.signer)
     batch.push(
       db
@@ -233,6 +270,7 @@ async function changeVisibility(
   const row = result.at(-1)?.results[0] as Row | undefined;
   if (!row) return c.json({ error: "not_found" }, 404);
   if (result.at(-2)?.results.length) return c.json({ item: book(row) });
+  if (row.media_type !== "book") return c.json({ error: "unsupported_media" }, 409);
   if (row.revision !== revision) return c.json({ error: "revision_conflict" }, 409);
   if (row.visibility === visibility) return c.json({ error: "visibility_conflict" }, 409);
   return c.json({ error: row.has_images ? "image_conflict" : "signature_conflict" }, 409);
@@ -250,7 +288,23 @@ async function edit(c: ItemContext) {
   // Only claim a missing or text-valued key. Imported structured aliases belong
   // to the source archive, including when the quick editor sends a blank field.
   const canSetAliases = "COALESCE(json_type(i.extra_metadata, '$.aliases'),'text')='text'";
-  const guard = `i.id = ? AND i.media_type='book' AND i.visibility='private' AND i.revision=?
+  let patch: string | undefined;
+  if (data.metadata !== undefined) {
+    const row = (await detail(db, id).all()).results[0] as Row | undefined;
+    if (!row) return c.json({ error: "not_found" }, 404);
+    const metadata = metadataFor(row.media_type, data.metadata);
+    if (!metadata || !Object.keys(metadata).length) return c.json({ error: "invalid_input" }, 400);
+    const archive = JSON.parse(row.archive);
+    const known = metadataFor(row.media_type, archive, true);
+    if (
+      Object.keys(metadata).some(
+        (key) => Object.hasOwn(archive, key) && !Object.hasOwn(known ?? {}, key),
+      )
+    )
+      return c.json({ error: "metadata_conflict" }, 409);
+    patch = JSON.stringify(metadata);
+  }
+  const guard = `i.id = ? AND i.visibility='private' AND i.revision=?
     ${aliases ? `AND ${canSetAliases}` : ""}
     ${remove || signer !== undefined ? `AND ${editable}` : ""}`;
   // In the same batch, guard every write independently. A no-op SQL statement
@@ -262,6 +316,10 @@ async function edit(c: ItemContext) {
         .bind(id, revision),
     );
   } else {
+    if (data.tags)
+      batch.push(
+        ...replaceTags(db, data.tags, `SELECT i.id FROM items i WHERE ${guard}`, [id, revision]),
+      );
     if (signer === null) {
       batch.push(
         db
@@ -281,13 +339,19 @@ async function edit(c: ItemContext) {
     }
     const assignments = Object.keys(values).map((key) => `${key}=?`);
     const args = Object.values(values);
+    let archive = "extra_metadata";
     if (aliases) {
-      assignments.push("extra_metadata=json_set(extra_metadata, '$.aliases', ?)");
+      archive = "json_set(extra_metadata, '$.aliases', ?)";
       args.push(aliases);
     } else if (aliases === null) {
-      assignments.push(`extra_metadata=CASE WHEN json_type(extra_metadata,'$.aliases')='text'
-        THEN json_remove(extra_metadata,'$.aliases') ELSE extra_metadata END`);
+      archive = `CASE WHEN json_type(extra_metadata,'$.aliases')='text'
+        THEN json_remove(extra_metadata,'$.aliases') ELSE extra_metadata END`;
     }
+    if (patch) {
+      archive = `json_patch(${archive},?)`;
+      args.push(patch);
+    }
+    if (archive !== "extra_metadata") assignments.push(`extra_metadata=${archive}`);
     assignments.push("revision=revision+1", "updated_at=CURRENT_TIMESTAMP");
     batch.push(
       db

@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { type Book, type BookInput, bookStatuses, bookTextLimits } from "../shared/books.ts";
+import { type Media, mediaNames } from "../shared/media.ts";
 import {
   canPublishBook,
   copyBook,
+  parseTags,
   requestBooks,
   type Session,
   statusNames,
   visibilityPatch,
 } from "./books.ts";
+import { MediaFields, readMetadata } from "./media-fields.tsx";
 import { PublishPreview } from "./publish-preview.tsx";
 
 export type Selection = { mode: "new" } | { mode: "edit" | "copy"; book: Book; receive?: boolean };
@@ -58,14 +61,27 @@ export function BookEditor({
   const canPublish = current && canPublishBook(current);
   const initial: BookInput =
     selection.mode === "copy" ? copyBook(selection.book) : (current ?? { title: "" });
+  const [media, setMedia] = useState<Media>(initial.media_type ?? "book");
+  const [rows, setRows] = useState(initial.metadata?.variants ?? []);
+  const isBook = media === "book";
+  const caption = {
+    ...labels,
+    ...(!isBook && {
+      title: media === "gacha" ? "系列名称" : "名称",
+      creator: media === "vinyl" ? "艺人" : media === "game" ? "开发商" : "创作者",
+      publisher_or_label: media === "vinyl" ? "厂牌" : "发行方",
+      identifier_value: "条形码 / 编号",
+      edition_note: "版本说明",
+    }),
+  };
   const title =
     selection.mode === "new"
-      ? "登记新书"
+      ? "登记藏品"
       : selection.mode === "copy"
-        ? "再收一本"
+        ? "复制登记"
         : readOnly
           ? "公开藏书"
-          : "编辑藏书";
+          : "编辑藏品";
 
   useEffect(() => {
     const modal = dialog.current;
@@ -80,7 +96,7 @@ export function BookEditor({
   function field(name: keyof typeof labels, placeholder?: string) {
     return (
       <label>
-        {labels[name]}
+        {caption[name]}
         {name === "title" && " *"}
         <input
           name={name}
@@ -118,7 +134,7 @@ export function BookEditor({
       if (response.status === 404 || response.status === 409) {
         const { error } = await response.json();
         if (error === "metadata_conflict") {
-          setError("旧档案的别名格式不同，已保留原值。请清空新填的别名后重试。");
+          setError("旧档案含其他格式的资料，已保留原值。请核对别名或媒介字段。");
           return;
         }
         if (
@@ -126,20 +142,20 @@ export function BookEditor({
           (error === "signature_conflict" || error === "image_conflict")
         ) {
           setStale(true);
-          setError("这本书关联了图片或复杂签名档案，暂不能公开。请刷新书架。");
+          setError("该藏品关联了图片或复杂签名档案，暂不能公开。请刷新书架。");
           return;
         }
         if (!input && (error === "signature_conflict" || error === "image_conflict")) {
-          setError("这本书关联了图片或签名档案，暂不能删除。");
+          setError("该藏品关联了图片或签名档案，暂不能删除。");
           return;
         }
         setStale(true);
-        setError("这本书已被更新或删除。请先核对最新记录。");
+        setError("该藏品已被更新或删除。请先核对最新记录。");
         return;
       }
       if (response.status === 400) {
         setError(
-          visibility ? "未能更改公开状态，请核对记录。" : "请核对书名、年份及其他录入内容。",
+          visibility ? "未能更改公开状态，请核对记录。" : "请核对名称、年份及其他录入内容。",
         );
         return;
       }
@@ -185,11 +201,16 @@ export function BookEditor({
             status,
             release_year: Number(value("release_year")) || null,
           };
-          if (!input.title) return setError("请填写书名。");
+          if (!input.title) return setError("请填写名称。");
           for (const key of Object.keys(labels) as (keyof typeof labels)[]) {
             if (key !== "title" && fields.has(key)) input[key] = value(key) || null;
           }
           if (current && input.aliases === (current.aliases ?? null)) delete input.aliases;
+          if (!current) input.media_type = media;
+          const metadata = readMetadata(media, fields, rows);
+          if (Object.keys(metadata).length) input.metadata = metadata;
+          if (value("tags") !== (current?.tags ?? []).join("，"))
+            input.tags = parseTags(value("tags"));
           void write(input);
         }}
       >
@@ -224,13 +245,38 @@ export function BookEditor({
               </button>
             )}
           </div>
-          {current && !readOnly && !canPublish && <p>关联图片或复杂签名档案的藏书暂不能公开。</p>}
+          {current && isBook && !readOnly && !canPublish && (
+            <p>关联图片或复杂签名档案的藏书暂不能公开。</p>
+          )}
           {canPublish && changed && <p>请先保存修改，再预览公开内容。</p>}
-          {readOnly && <p>转为私密后，访客将无法再次查看这本书。</p>}
+          {readOnly && <p>转为私密后，访客将无法再次查看该藏品。</p>}
           {receiving && <p>已选“已入库”，请核对版本后保存。</p>}
-          {selection.mode === "copy" && <p>只沿用书目信息，签名和存放位置请另填。</p>}
+          {selection.mode === "copy" && <p>沿用版本信息，签名、位置和款式数量请另填。</p>}
           <fieldset disabled={busy || readOnly}>
+            <label>
+              媒介
+              <select
+                value={media}
+                disabled={selection.mode !== "new"}
+                onChange={(e) => setMedia(e.target.value as Media)}
+              >
+                {Object.entries(mediaNames).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
             {field("title")}
+            <MediaFields
+              media={media}
+              initial={initial.metadata}
+              rows={rows}
+              update={(next) => {
+                setRows(next);
+                setChanged(true);
+              }}
+            />
             <div className="book-pair">
               {field("creator")}
               <label>
@@ -248,13 +294,21 @@ export function BookEditor({
               </label>
             </div>
             {field("identifier_value")}
+            <label>
+              标签
+              <input
+                name="tags"
+                defaultValue={initial.tags?.join("，")}
+                placeholder="多个标签用逗号分隔"
+              />
+            </label>
             {field("aliases", "多个别名用逗号分隔，仅馆主可见")}
             <div className="book-pair">
               {field("publisher_or_label")}
-              {field("edition_note", "如 初版一刷")}
+              {field("edition_note", isBook ? "如 初版一刷" : undefined)}
               {field("region", "如 日本")}
               <label>
-                出版年份
+                发行年份
                 <input
                   type="number"
                   name="release_year"
@@ -307,7 +361,7 @@ export function BookEditor({
                   if (canLeave()) onCopy(current);
                 }}
               >
-                再收一本
+                复制登记
               </button>
             )}
             {stale ? (
@@ -331,7 +385,7 @@ export function BookEditor({
               </button>
             ) : (
               <button type="submit" disabled={busy} className="primary">
-                {busy ? "提交中…" : current ? "保存修改" : "保存藏书"}
+                {busy ? "提交中…" : current ? "保存修改" : "保存藏品"}
               </button>
             )}
           </div>

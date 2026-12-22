@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type Book, type BookStatus, bookStatuses } from "../shared/books.ts";
+import { mediaNames, progress } from "../shared/media.ts";
 import { createBookSearch } from "../shared/search.ts";
+import { BatchEditor } from "./batch-editor.tsx";
 import {
   createShelfNotice,
   groupMatches,
@@ -16,7 +18,7 @@ import "./books.css";
 
 const batchSize = 40;
 type Filter = BookStatus | "all";
-type Index = { search: ReturnType<typeof createBookSearch> };
+type Index = { regions: string[]; tags: string[]; search: ReturnType<typeof createBookSearch> };
 
 type EntryProps = { book: Book; select: (selection: Selection) => void };
 
@@ -57,8 +59,34 @@ function BookRow({ book, select }: EntryProps) {
         </span>
         <span className="book-info">
           <strong>{book.title}</strong>
+          {book.metadata?.variants && (
+            <>
+              <span className="collection-progress">{progress(book.metadata.variants)}</span>
+              <span>
+                {book.metadata.variants
+                  .map(
+                    (row) =>
+                      (row.secret ? "✦ " : "") +
+                      row.name +
+                      " " +
+                      (row.qty ? `×${row.qty}` : "未收"),
+                  )
+                  .join(" · ")}
+              </span>
+            </>
+          )}
+          {book.tags?.length && <span>{book.tags.map((tag) => `#${tag}`).join(" ")}</span>}
           <span>
-            {[book.creator, book.publisher_or_label, book.release_year].filter(Boolean).join(" · ")}
+            {[
+              mediaNames[book.media_type],
+              book.metadata?.platform,
+              book.metadata?.character,
+              book.creator,
+              book.publisher_or_label,
+              book.release_year,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
           <span>
             {[book.region, book.edition_note, book.shelf_location].filter(Boolean).join(" · ")}
@@ -104,6 +132,11 @@ export default function Bookshelf({
   const [index, setIndex] = useState<Index>();
   const [failed, setFailed] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
+  const [batch, setBatch] = useState<Book[]>();
+  const [media, setMedia] = useState("");
+  const [region, setRegion] = useState("");
+  const [signed, setSigned] = useState("");
+  const [tag, setTag] = useState("");
   const [query, setQuery] = useState("");
   const searchField = useRef<HTMLInputElement>(null);
   const [limit, setLimit] = useState(batchSize);
@@ -137,7 +170,16 @@ export default function Bookshelf({
         if (response.status === 403 || response.status === 401) return onExpire();
         if (!response.ok) throw new Error();
         const result = await response.json();
-        if (!ignore) setIndex({ search: createBookSearch(indexBooks(result.items)) });
+        if (!ignore) {
+          const books = indexBooks(result.items);
+          setIndex({
+            search: createBookSearch(books),
+            regions: [
+              ...new Set(books.flatMap((book) => (book.region ? [book.region] : []))),
+            ].sort(),
+            tags: [...new Set(books.flatMap((book) => book.tags ?? []))].sort(),
+          });
+        }
       } catch {
         if (!ignore && !session.signal.aborted) setFailed(true);
       }
@@ -149,6 +191,11 @@ export default function Bookshelf({
   }, [session, onExpire, index, failed, offline]);
 
   function refresh() {
+    setMedia("");
+    setSigned("");
+    setRegion("");
+    setTag("");
+    setBatch(undefined);
     select(undefined);
     setIndex(undefined);
     setFailed(false);
@@ -157,7 +204,7 @@ export default function Bookshelf({
 
   function saved(book: Book | null, visibility?: Book["visibility"]) {
     setFilter("all");
-    if (!book) announce("已删除这一本");
+    if (!book) announce("已删除这件藏品");
     else if (visibility === "public") announce(`已公开《${book.title}》`);
     else if (visibility === "private") announce(`已将《${book.title}》转为私密`);
     else announce(`已保存《${book.title}》`);
@@ -173,19 +220,30 @@ export default function Bookshelf({
 
   function changeQuery(value: string) {
     setQuery(value);
-    changeFilter("all");
+    changeFilter(filter);
   }
 
   const matches = useMemo(() => {
     if (!index) return;
     try {
-      const results = index.search(query);
+      const results = index
+        .search(query)
+        .filter(
+          (book) =>
+            (!media || media === book.media_type) &&
+            (!region || book.region === region) &&
+            (!tag || book.tags?.includes(tag)) &&
+            (!signed || (signed === "yes") === book.signer_names.length > 0),
+        );
       return { results, groups: groupMatches(results, query) };
     } catch {
       return;
     }
-  }, [index, query]);
+  }, [index, query, media, region, tag, signed]);
   const results = matches?.results;
+  const editable = results?.filter(
+    (book) => book.visibility === "private" && (filter === "all" || filter === book.status),
+  );
   const unavailable = failed || (index && !results);
   const count = (books: Book[], value: Filter) =>
     value === "all" ? books.length : books.filter((book) => book.status === value).length;
@@ -236,14 +294,14 @@ export default function Bookshelf({
         </button>
       </div>
       <div className="book-title">
-        <h1>我的藏书</h1>
+        <h1>我的收藏</h1>
         <button
           type="button"
           disabled={!results}
           className="primary"
           onClick={() => select({ mode: "new" })}
         >
-          <span aria-hidden="true">＋</span> 登记新书
+          <span aria-hidden="true">＋</span> 登记藏品
         </button>
       </div>
       <search className="book-search">
@@ -264,8 +322,8 @@ export default function Bookshelf({
           type="search"
           autoComplete="off"
           spellCheck={false}
-          aria-label="查找藏书"
-          placeholder="查重 · ISBN、书名、作者或签名人"
+          aria-label="查找藏品"
+          placeholder="查重 · ISBN、名称、款式、签名人"
           value={query}
           onChange={(event) => changeQuery(event.target.value)}
         />
@@ -282,6 +340,63 @@ export default function Bookshelf({
           </button>
         )}
       </search>
+      {index && (
+        <div className="media-filters">
+          <select
+            aria-label="媒介"
+            value={media}
+            onChange={(e) => {
+              setMedia(e.target.value);
+              changeFilter(filter);
+            }}
+          >
+            <option value="">全部媒介</option>
+            {Object.entries(mediaNames).map(([key, label]) => (
+              <option value={key} key={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="地区"
+            value={region}
+            onChange={(e) => {
+              setRegion(e.target.value);
+              changeFilter(filter);
+            }}
+          >
+            <option value="">全部地区</option>
+            {index.regions.map((v) => (
+              <option key={v}>{v}</option>
+            ))}
+          </select>
+          <select
+            aria-label="亲签"
+            value={signed}
+            onChange={(e) => {
+              setSigned(e.target.value);
+              changeFilter(filter);
+            }}
+          >
+            <option value="">全部签名</option>
+            <option value="yes">有亲签</option>
+            <option value="no">无亲签</option>
+          </select>
+          <select
+            aria-label="标签"
+            value={tag}
+            onChange={(e) => {
+              setTag(e.target.value);
+              changeFilter(filter);
+            }}
+          >
+            <option value="">全部标签</option>
+            {index.tags.map((v) => (
+              <option key={v}>{v}</option>
+            ))}
+          </select>
+        </div>
+      )}
       {results && (
         <div className="book-tabs">
           {(["all", ...bookStatuses] as const).map((value) => (
@@ -297,16 +412,33 @@ export default function Bookshelf({
           ))}
         </div>
       )}
-      <div role="status" className="shelf-notice">
-        {message}
+      <div className="batch-bar">
+        <div role="status" className="shelf-notice">
+          {message}
+        </div>
+        <button type="button" disabled={!editable?.length} onClick={() => setBatch(editable)}>
+          批量修改
+        </button>
       </div>
+      {batch && (
+        <BatchEditor
+          books={batch}
+          session={session}
+          onExpire={onExpire}
+          close={() => setBatch(undefined)}
+          refresh={(text) => {
+            announce(text);
+            refresh();
+          }}
+        />
+      )}
       <div role="status" className="shelf-message">
         {offline ? (
           <p>网络已断开，暂时无法查重。恢复连接后将重新加载。</p>
         ) : unavailable ? (
-          <p>藏书索引不可用，暂时无法查重。</p>
+          <p>藏品索引不可用，暂时无法查重。</p>
         ) : total === undefined ? (
-          <p>正在读取藏书…</p>
+          <p>正在读取藏品…</p>
         ) : (
           query.trim() && <span className="search-count">找到 {total} 条匹配记录</span>
         )}
@@ -326,16 +458,16 @@ export default function Bookshelf({
                   查看全部状态
                 </button>
               </>
-            ) : query.trim() ? (
+            ) : query.trim() || media || region || signed || tag ? (
               <>
                 <h2>未找到匹配记录</h2>
-                <p>试试其他书名、别名或条形码。</p>
+                <p>试试其他名称、款式或筛选条件。</p>
               </>
             ) : (
               <>
                 <img className="study" src={study} alt="" width={560} height={308} />
-                <h2>登记你的第一本藏书</h2>
-                <p>新书默认收入私密收藏，仅馆主可见。</p>
+                <h2>登记你的第一件藏品</h2>
+                <p>新藏品默认收入私密收藏，仅馆主可见。</p>
               </>
             )}
           </div>
@@ -348,7 +480,7 @@ export default function Bookshelf({
                     {heading && (
                       <h2 className="match-heading">
                         {heading}
-                        <small>已入库 {owned} 本</small>
+                        <small>已入库 {owned} 件</small>
                       </h2>
                     )}
                     <ul className={view === "study" ? "owner-rack" : "book-list"}>
@@ -366,7 +498,7 @@ export default function Bookshelf({
                 className="shelf-more"
                 onClick={() => setLimit(limit + batchSize)}
               >
-                显示更多（还有 {total - limit} 本）
+                显示更多（还有 {total - limit} 件）
               </button>
             )}
           </>

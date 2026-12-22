@@ -1,3 +1,15 @@
+import { isMedia, metadataFor, validTags } from "../shared/media.ts";
+export function parseTags(value: string) {
+  return Array.from(
+    new Set(
+      value
+        .split(/[,，]/)
+        .map((tag) => tag.trim())
+        .filter(Boolean),
+    ),
+  );
+}
+
 import { type Book, type BookInput, bookStatuses, bookTextLimits } from "../shared/books.ts";
 
 import { matchesCode } from "../shared/search.ts";
@@ -43,16 +55,27 @@ export function copyBook(book: Book): BookInput {
     edition_note,
     release_year,
     status: "owned",
+    ...(book.media_type !== "book" && { media_type: book.media_type }),
+    ...(book.metadata && {
+      metadata: {
+        ...book.metadata,
+        ...(book.metadata.variants && {
+          variants: book.metadata.variants.map((row) => ({ ...row, qty: 0 })),
+        }),
+      },
+    }),
   };
 }
 
 export async function requestBooks(
   session: Session,
-  options?: { method: "PATCH" | "DELETE" | "POST"; id?: string; body: object },
+  options?: { batch?: boolean; method: "PATCH" | "DELETE" | "POST"; id?: string; body: object },
 ) {
   const url = !options
     ? "/api/admin/index"
-    : `/api/admin/items${options.id ? `/${encodeURIComponent(options.id)}` : ""}`;
+    : options.batch
+      ? "/api/admin/batch"
+      : `/api/admin/items${options.id ? `/${encodeURIComponent(options.id)}` : ""}`;
   return fetch(url, {
     cache: "no-store",
     redirect: "error",
@@ -80,7 +103,9 @@ export function indexBooks(items: unknown): Book[] {
         book.id &&
         typeof book.title === "string" &&
         book.title.trim() &&
-        book.media_type === "book" &&
+        isMedia(book.media_type) &&
+        (book.metadata === undefined || metadataFor(book.media_type, book.metadata)) &&
+        (book.tags === undefined || validTags(book.tags)) &&
         bookStatuses.includes(book.status) &&
         (book.visibility === "private" || book.visibility === "public") &&
         Number.isSafeInteger(book.revision) &&
@@ -116,6 +141,7 @@ export function groupMatches(books: Book[], query: string) {
 
 export function canPublishBook(book: Book) {
   return (
+    book.media_type === "book" &&
     book.visibility === "private" &&
     book.signer_editable &&
     !book.has_images &&

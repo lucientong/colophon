@@ -149,7 +149,7 @@ test("unexpected, read-only, empty or invalid fields fail before writing", async
     { title: "书", visibility: "public" },
     { title: "书", revision: 1 },
     { title: "书", id: "forged" },
-    { title: "书", media_type: "book" },
+    { title: "书", media_type: "unknown" },
     { title: "书", notes: "x".repeat(5001) },
     { title: "书", author: "unexpected" },
     { title: "书", constructor: "bad" },
@@ -173,16 +173,16 @@ test("unexpected, read-only, empty or invalid fields fail before writing", async
   assert.deepEqual((await (await request("GET", path)).json()).item, item);
 });
 
-test("do not expose non-books or alter a published book", async () => {
+test("owner sees all media but cannot alter published content", async () => {
   db.exec(`INSERT INTO items(id,media_type,title,visibility) VALUES
     ('game','game','游戏','private'),('book','book','已发布','public')`);
   const items = (await (await request("GET", "/items")).json()).items as Book[];
-  assert.equal(items.length, 1);
+  assert.equal(items.length, 2);
   assert.equal(items[0]?.signer_editable, false);
-  await request("GET", "/items/game", undefined, 404);
+  await request("GET", "/items/game");
   for (const method of ["PATCH", "DELETE"]) {
     const body = method === "PATCH" ? { revision: 1, title: "修改" } : { revision: 1 };
-    await request(method, "/items/game", body, 404);
+
     const res = await request(method, "/items/book", body, 409);
     assert.deepEqual(await res.json(), { error: "public_item" });
   }
@@ -486,4 +486,115 @@ test("only books are published, anonymous clients distinguish unavailable storag
     assert.equal(res.status, 503);
     assert.equal(res.headers.get("cache-control"), "no-store");
   }
+});
+
+test("six owner media use dedicated metadata and keep private fields out of public endpoints", async () => {
+  for (const [media_type, metadata] of Object.entries({
+    book: {},
+    vinyl: { rpm: "33", has_obi: false },
+    game: { platform: "Arcade" },
+    figure: { character: "鲸", jan_code: "00123" },
+    gacha: { variants: [{ id: "a", name: "海豚", qty: 0, secret: false }] },
+    other: {},
+  })) {
+    const item = await add({
+      media_type,
+      metadata: Object.keys(metadata).length ? metadata : undefined,
+      tags: ["珍藏"],
+    });
+    assert.equal(item.media_type, media_type);
+    assert.deepEqual(item.metadata ?? {}, metadata);
+    assert.deepEqual(item.tags, ["珍藏"]);
+    const path = `/items/${item.id}`;
+    await request("PATCH", path, { revision: 1, media_type: "book" }, 400);
+    if (media_type !== "book")
+      await request(
+        "PATCH",
+        path,
+        { revision: 1, visibility: "public", confirm_public: true, publish_signer: false },
+        409,
+      );
+    await visitor(path, 404);
+    await request("DELETE", path, { revision: 1 }, 204);
+  }
+});
+
+test("private series updates preserve imported metadata and reject malformed variants", async () => {
+  const item = await add({ media_type: "gacha", metadata: { wave: "1" }, status: "preorder" });
+  db.exec(`UPDATE items SET extra_metadata=json_set(extra_metadata,'$.archive','secret')`);
+  const path = `/items/${item.id}`;
+  const whale = { id: "w", name: "鲸", qty: 2, secret: false };
+  for (const metadata of [
+    { rpm: "45" },
+    { archive: "hack" },
+    { variants: [whale, whale] },
+    ...[{ qty: -1 }, { qty: 1.5 }, { id: " " }, { secret: 1 }, { extra: "?" }].map((fields) => ({
+      variants: [{ ...whale, ...fields }],
+    })),
+  ]) {
+    await request("PATCH", path, { revision: 1, metadata }, 400);
+  }
+  const next = (
+    await (
+      await request("PATCH", path, {
+        revision: 1,
+        status: "owned",
+        aliases: "海",
+        metadata: { variants: [whale] },
+      })
+    ).json()
+  ).item;
+  assert.deepEqual(next.metadata, { wave: "1", variants: [whale] });
+  assert.equal(next.aliases, "海");
+  assert.equal(next.status, "owned");
+  assert.equal(
+    db.prepare("SELECT extra_metadata->>'$.archive' saved FROM items").get()?.saved,
+    "secret",
+  );
+  await request("PATCH", path, { revision: 1, metadata: { variants: [] }, tags: ["new"] }, 409);
+  assert.deepEqual((await (await request("GET", path)).json()).item, next);
+});
+
+test("batch checks owner session, each revision and visibility before changing any links", async () => {
+  assert.equal((await app.request("/api/admin/batch", { method: "PATCH" })).status, 403);
+  const first = await add({ tags: ["原"] });
+  const second = await add({ media_type: "game" });
+  const third = await add({ tags: ["原"] });
+  const ids = [first, second].map(({ id, revision }) => ({ id, revision }));
+  const change = { tags: ["蓝", "白"], shelf_location: "A1" };
+  for (const id of [second.id, "missing"]) {
+    const result = await request(
+      "PATCH",
+      "/batch",
+      { ...change, items: [ids[0], { id, revision: 2 }] },
+      409,
+    );
+    assert.deepEqual((await result.json()).conflicts, [{ id }]);
+  }
+  await request("PATCH", "/batch", { items: [ids[0], ids[0]], ...change }, 400);
+  await request("PATCH", "/batch", { items: ids, ...change, title: "hack" }, 400);
+  assert.deepEqual((await (await request("GET", `/items/${first.id}`)).json()).item, first);
+  assert.equal(db.prepare("SELECT count(*) n FROM tags").get()?.n, 1);
+  await request("PATCH", "/batch", { items: ids, ...change }, 204);
+  for (const book of [first, second]) {
+    const next = (await (await request("GET", `/items/${book.id}`)).json()).item;
+    assert.equal(next.revision, 2);
+    assert.equal(next.shelf_location, "A1");
+    assert.deepEqual(next.tags.sort(), change.tags.sort());
+  }
+  assert.deepEqual((await (await request("GET", `/items/${third.id}`)).json()).item, third);
+  db.prepare("UPDATE items SET visibility='public' WHERE id=?").run(third.id);
+  await request(
+    "PATCH",
+    "/batch",
+    {
+      items: [
+        { id: first.id, revision: 2 },
+        { id: third.id, revision: 1 },
+      ],
+      tags: [],
+    },
+    409,
+  );
+  assert.equal(db.prepare("SELECT count(*) n FROM item_tags").get()?.n, 5);
 });

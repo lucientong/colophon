@@ -540,3 +540,90 @@ main:has(.bookshelf) {
   margin: 0;
   accent-color: var(--ink);
 }
+.media-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.4rem;
+  margin-block: 0.7rem;
+}
+.media-filters select {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  min-height: 42px;
+  min-width: 0;
+  padding-inline: 0.45rem;
+  font-size: 14px;
+}
+.batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.bookshelf .batch-bar button {
+  color: var(--accent);
+  font-size: 14px;
+  padding-inline: 0.35rem;
+  white-space: nowrap;
+}
+.book-editor .media-check {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+.book-editor input[type="checkbox"] {
+  accent-color: var(--accent);
+  min-height: 0;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex-shrink: 0;
+}
+.batch-row {
+  border-top: 1px solid var(--rule);
+  padding-top: 0.65rem;
+}
+.variants {
+  border-block: 1px solid var(--rule);
+  padding-top: 0.75rem;
+}
+.variants p,
+.book-info .collection-progress {
+  color: var(--accent);
+  font-size: 13px;
+  margin: 0.4rem 0;
+  font-weight: 600;
+}
+.variant {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto minmax(3.25rem, 20%) 28px;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+.variant input:not([type="checkbox"]) {
+  padding: 0.35rem;
+}
+.book-editor .variant button {
+  padding: 0;
+  font-size: 20px;
+}
+.variant[data-secret="true"] label {
+  color: var(--accent);
+  font-weight: bold;
+}
+@media (max-width: 420px) {
+  .media-filters select {
+    font-size: 13px;
+    padding-inline: 0.15rem;
+  }
+  .variant {
+    gap: 0.28rem;
+  }
+}
+@media (max-width: 360px) {
+  .media-filters {
+    grid-template-columns: 1fr 1fr;
+  }
+}
