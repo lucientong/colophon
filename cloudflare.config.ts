@@ -21,6 +21,9 @@ function preview() {
   }
 
   // Validate only. Supply the same external file to cf --secrets-file at deploy time.
+  const workersDev = process.env.PREVIEW_ENABLE_WORKERS_DEV === "1";
+  const workersDevOrigin =
+    /^https:\/\/colophon-preview\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$/;
   const path = required("PREVIEW_SECRETS_FILE");
   try {
     const external = relative(realpathSync("."), realpathSync(path));
@@ -33,6 +36,7 @@ function preview() {
       !Object.values(secrets).every((value) => typeof value === "string" && value.trim()) ||
       !/^https:\/\/[a-z0-9.-]+$/.test(secrets.ADMIN_ORIGIN ?? "") ||
       !/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(secrets.ACCESS_TEAM_DOMAIN ?? "") ||
+      (workersDev && !workersDevOrigin.test(secrets.ADMIN_ORIGIN)) ||
       !secrets.ACCESS_AUD ||
       !secrets.OWNER_EMAIL?.includes("@") ||
       !secrets.CSRF_SECRET ||
@@ -44,7 +48,7 @@ function preview() {
     throw new Error("Expected an external PREVIEW_SECRETS_FILE with all five Access settings");
   }
 
-  return { accountId, id, name: "colophon-preview" };
+  return { accountId, id, name: "colophon-preview", workersDev };
 }
 
 export default defineConfig(({ mode }) => {
@@ -56,6 +60,7 @@ export default defineConfig(({ mode }) => {
       ? preview()
       : {
           name: "colophon-local",
+          workersDev: false,
           id: localDB,
           accountId: "0".repeat(32),
         };
@@ -65,7 +70,7 @@ export default defineConfig(({ mode }) => {
       name: target.name,
       compatibilityDate: "2026-12-22",
       entrypoint: "./src/server/app.ts",
-      workersDev: false,
+      workersDev: target.workersDev,
       previewUrls: false,
       assets: {
         notFoundHandling: "single-page-application",
