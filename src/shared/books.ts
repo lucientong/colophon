@@ -27,6 +27,7 @@ export type BookInput = {
 export type Book = Required<Omit<BookInput, "aliases">> & {
   aliases?: string;
   inscriptions?: string[];
+  has_images?: boolean;
   id: string;
   revision: number;
   visibility: "private" | "public";

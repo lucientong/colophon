@@ -114,9 +114,12 @@ export default function Bookshelf({
     setLimit(batchSize);
   }
 
-  function saved(book: Book | null) {
+  function saved(book: Book | null, visibility?: Book["visibility"]) {
     setFilter("all");
-    announce(book ? `已保存《${book.title}》` : "已删除这一本");
+    if (!book) announce("已删除这一本");
+    else if (visibility === "public") announce(`已公开《${book.title}》`);
+    else if (visibility === "private") announce(`已将《${book.title}》转为私密`);
+    else announce(`已保存《${book.title}》`);
     refresh();
     window.scrollTo(0, 0);
   }

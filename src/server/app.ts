@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { type AccessEnv, accessGuard, adminPage, session } from "./access.ts";
 import { books } from "./books.ts";
+import { publicBooks } from "./public-books.ts";
 
 export const app = new Hono<AccessEnv>();
 
@@ -14,6 +15,7 @@ app.use("/api/admin/*", accessGuard);
 app.get("/admin/*", adminPage);
 app.get("/api/admin/session", session);
 app.route("/api/admin", books);
+app.route("/api/public", publicBooks);
 
 app.get("/api/health", (c) => c.json({ status: "ok" }));
 app.notFound((c) => c.json({ error: "not_found" }, 404));

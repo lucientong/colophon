@@ -75,6 +75,7 @@ export function indexBooks(items: unknown): Book[] {
         book.revision > 0 &&
         (book.release_year === null || Number.isInteger(book.release_year)) &&
         (book.identifier_norm === null || typeof book.identifier_norm === "string") &&
+        (book.has_images === undefined || typeof book.has_images === "boolean") &&
         typeof book.signer_editable === "boolean" &&
         isStringList(book.signer_names) &&
         (book.inscriptions === undefined || isStringList(book.inscriptions)) &&
@@ -99,4 +100,41 @@ export function groupMatches(books: Book[], query: string) {
     { heading: "同码藏书", books: next < 0 ? books : books.slice(0, next) },
     { heading: "其他版本", books: next < 0 ? [] : books.slice(next) },
   ];
+}
+
+export function canPublishBook(book: Book) {
+  return (
+    book.visibility === "private" &&
+    book.signer_editable &&
+    !book.has_images &&
+    book.signer_names.length <= 1 &&
+    book.signer_name === (book.signer_names[0] ?? null) &&
+    !book.inscriptions?.length
+  );
+}
+
+// Never build a preview by subtracting private fields from the full record.
+export function publicBookFields(book: Book) {
+  return {
+    title: book.title,
+    original_title: book.original_title,
+    creator: book.creator,
+    publisher_or_label: book.publisher_or_label,
+    region: book.region,
+    language: book.language,
+    release_year: book.release_year,
+    edition_note: book.edition_note,
+  };
+}
+
+export function visibilityPatch(book: Book, publishSigner = false) {
+  const { revision } = book;
+  if (book.visibility === "public") return { revision, visibility: "private" } as const;
+  if (!canPublishBook(book)) throw new Error("Unsupported book archive");
+  return {
+    revision,
+    visibility: "public",
+    confirm_public: true,
+    publish_signer: !!book.signer_name && publishSigner,
+  } as const;
 }

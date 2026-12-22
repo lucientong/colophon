@@ -325,3 +325,165 @@ test("alias edits cannot overwrite structured import fields or partially update 
     assert.equal(db.prepare("SELECT extra_metadata FROM items").get()?.extra_metadata, raw);
   }
 });
+
+function publish(revision: number, publish_signer: boolean) {
+  return { revision, visibility: "public", confirm_public: true, publish_signer };
+}
+
+async function visitor(path: string, status = 200) {
+  const res = await app.request(`/api/public${path}`, {}, { DB });
+  assert.equal(res.status, status, path);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  return res.json();
+}
+
+test("visitors see the exact book allowlist and only the explicitly shared signer", async () => {
+  const item = await add({
+    creator: "陆川",
+    original_title: "Fog",
+    publisher_or_label: "文库",
+    region: "TW",
+    language: "中文",
+    edition_note: "初版",
+    release_year: 2000,
+    notes: "私密备注",
+    signer_name: "甲",
+    aliases: "私密别名",
+    shelf_location: "秘密位置",
+    identifier_value: "私有编号",
+  });
+  const path = `/items/${item.id}`;
+  const visible = {
+    id: item.id,
+    title: item.title,
+    creator: "陆川",
+    original_title: "Fog",
+    publisher_or_label: "文库",
+    region: "TW",
+    language: "中文",
+    edition_note: "初版",
+    release_year: 2000,
+    has_signed: false,
+  };
+  assert.deepEqual(await visitor("/index"), { items: [] });
+  assert.deepEqual(await visitor(path, 404), await visitor("/items/missing", 404));
+  const shared = (await (await request("PATCH", path, publish(1, false))).json()).item;
+  assert.equal(shared.visibility, "public");
+  assert.equal(shared.revision, 2);
+  assert.deepEqual(await visitor("/items"), { items: [visible] });
+  assert.deepEqual(await visitor("/index"), { items: [visible] });
+  assert.deepEqual(await visitor(path), { item: { ...visible, signatures: [] } });
+  const revoked = (
+    await (await request("PATCH", path, { revision: 2, visibility: "private" })).json()
+  ).item;
+  assert.equal(revoked.visibility, "private");
+  assert.equal(revoked.revision, 3);
+  assert.deepEqual(await visitor(path, 404), { error: "not_found" });
+  await request("PATCH", path, publish(3, true));
+  const signed = { ...visible, has_signed: true };
+  assert.deepEqual(await visitor("/index"), { items: [signed] });
+  assert.deepEqual(await visitor(path), {
+    item: { ...signed, signatures: [{ signer_name: "甲" }] },
+  });
+  await request("PATCH", path, { revision: 4, visibility: "private" });
+  assert.deepEqual(await visitor("/items"), { items: [] });
+  assert.equal(db.prepare("SELECT is_public FROM signatures").get()?.is_public, 0);
+  await request("PATCH", path, publish(5, false));
+  assert.deepEqual(await visitor(path), { item: { ...visible, signatures: [] } });
+});
+
+test("visibility needs an independent, authenticated request with exact consent and current revision", async () => {
+  const item = await add({ signer_name: "甲" });
+  const path = `/items/${item.id}`;
+  const body = publish(1, true);
+  const denied = await app.request(
+    `/api/admin${path}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+    { DB },
+  );
+  assert.equal(denied.status, 403);
+  assert.equal(denied.headers.get("cache-control"), "no-store");
+  for (const method of ["POST", "PATCH", "DELETE"]) {
+    const res = await app.request(
+      `/api/public${path}`,
+      { method, body: JSON.stringify(body) },
+      { DB },
+    );
+    assert.equal(res.status, 404);
+  }
+  for (const bad of [
+    { ...body, title: "混写" },
+    { ...body, confirm_public: false },
+    { ...body, publish_signer: 1 },
+    { ...body, publish_signer: undefined },
+    { ...body, revision: 0 },
+    { ...body, visibility: "private" },
+    { revision: 1, visibility: "private", notes: "混写" },
+  ])
+    await request("PATCH", path, bad, 400);
+  await request("PATCH", "/items/missing", body, 404);
+  await request("PATCH", path, { revision: 1, notes: "新版" });
+  const stale = await request("PATCH", path, body, 409);
+  assert.deepEqual(await stale.json(), { error: "revision_conflict" });
+  assert.equal(db.prepare("SELECT is_public FROM signatures").get()?.is_public, 0);
+  assert.deepEqual(await visitor("/index"), { items: [] });
+  await request("PATCH", path, publish(2, true));
+  await request("PATCH", path, publish(3, false), 409);
+  await request("PATCH", path, { revision: 2, visibility: "private" }, 409);
+  assert.equal((await visitor(path)).item.has_signed, true);
+});
+
+test("images or protected signatures block publishing without partial changes; withdrawal still works", async () => {
+  const item = await add({ signer_name: "甲" });
+  const path = `/items/${item.id}`;
+  db.exec("UPDATE signatures SET inscription='秘密题词'");
+  for (const grant of [true, false]) {
+    const res = await request("PATCH", path, publish(1, grant), 409);
+    assert.deepEqual(await res.json(), { error: "signature_conflict" });
+  }
+  db.exec(`
+    UPDATE signatures SET inscription=NULL;
+    INSERT INTO item_images(id,item_id,image_type,r2_key,thumb_r2_key)
+      SELECT 'pic',id,'detail','private.webp','thumb.webp' FROM items;
+  `);
+  assert.equal((await (await request("GET", path)).json()).item.has_images, true);
+  const res = await request("PATCH", path, publish(1, true), 409);
+  assert.deepEqual(await res.json(), { error: "image_conflict" });
+  assert.equal(db.prepare("SELECT is_public FROM signatures").get()?.is_public, 0);
+  assert.deepEqual(await visitor("/items"), { items: [] });
+  db.exec(`
+    UPDATE items SET visibility='public', acquired_price_minor=400;
+    UPDATE item_images SET is_public=1;
+    UPDATE signatures SET is_public=1,inscription='秘密题词',story_note='私密故事';
+    INSERT INTO signatures(id,item_id,signer_name) SELECT 'hidden',id,'保密' FROM items;
+  `);
+  const detail = (await visitor(path)).item;
+  assert.deepEqual(detail.signatures, [{ signer_name: "甲" }]);
+  assert.doesNotMatch(JSON.stringify(detail), /acquired|秘密|保密|私密|image|r2_key/);
+  await request("PATCH", path, { revision: 1, visibility: "private" });
+  assert.equal(db.prepare("SELECT sum(is_public) n FROM signatures").get()?.n, 0);
+  assert.equal(db.prepare("SELECT is_public FROM item_images").get()?.is_public, 0);
+  assert.deepEqual(await visitor(path, 404), { error: "not_found" });
+});
+
+test("only books are published, anonymous clients distinguish unavailable storage from empty results", async () => {
+  db.exec(
+    "INSERT INTO items(id,media_type,title,visibility) VALUES ('vinyl','vinyl','其他','public')",
+  );
+  assert.deepEqual(await visitor("/items"), { items: [] });
+  assert.deepEqual(await visitor("/items/vinyl", 404), { error: "not_found" });
+  const item = await add();
+  const path = `/items/${item.id}`;
+  await request("PATCH", path, publish(1, true), 409);
+  await request("PATCH", path, publish(1, false));
+  assert.deepEqual((await visitor(path)).item.signatures, []);
+  for (const endpoint of ["/api/public/items", "/api/public/index", "/api/public/items/book"]) {
+    const res = await app.request(endpoint);
+    assert.equal(res.status, 503);
+    assert.equal(res.headers.get("cache-control"), "no-store");
+  }
+});

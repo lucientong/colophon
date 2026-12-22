@@ -6,6 +6,10 @@
 
 [协作与提交规范](CONTRIBUTING.md) · [手机预览](docs/previews/empty-mobile.png) · [馆主访问与测试](docs/access.md)
 
+## 展示书籍
+
+访客无需登录即可浏览[公开书架](docs/previews/public-mobile.png)，按书目搜索，或只看馆主授权展示的亲签。新书默认私密。馆主可先核对[公开预览](docs/previews/publish-mobile.png)，单独决定是否展示签名人，也能将公开书籍转回私密。详见[发布与撤回验收](docs/access.md#公开一本书)。
+
 ## 手机查重
 
 在馆主书房输入 ISBN、书名、别名、作者或签名人。等价的 ISBN-10 和 ISBN-13 会一起列在最前，其他版本另列。每一本复本单独计数，点“转入库”后核对版本并保存即可更新原记录。见[手机查重示例（虚构数据）](docs/previews/search-mobile.png)。
@@ -18,10 +22,11 @@
 
 ```sh
 npm ci --ignore-scripts
-npm run dev
+npm run cf:migrate
+npm run cf:dev
 ```
 
-根据终端输出打开本地地址。开发与预览模式同源提供 `GET /api/health`，正常返回 `{"status":"ok"}`。未知 API 返回 JSON 404，管理页面和接口返回 403。
+根据终端输出打开本地地址。本地 Worker 使用模拟 D1，不访问线上数据。普通 `npm run dev` 与 `npm run preview` 未连接 D1，公开书目接口会返回 503。各模式同源提供 `GET /api/health`，正常返回 `{"status":"ok"}`。未知 API 返回 JSON 404，管理页面和接口返回 403。
 
 ## 验证与构建
 

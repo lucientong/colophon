@@ -9,7 +9,7 @@ import {
 import { StrictMode, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Admin } from "./admin.tsx";
-import study from "./study.svg";
+import { PublicLibrary } from "./public-library.tsx";
 import "./style.css";
 
 function Header() {
@@ -101,13 +101,7 @@ const rootRoute = createRootRoute({
 const home = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  component: () => (
-    <section>
-      <img className="study" src={study} alt="" width={560} height={308} />
-      <h1>暂无公开馆藏</h1>
-      <p>馆主还未展出藏品，欢迎改日再来。</p>
-    </section>
-  ),
+  component: PublicLibrary,
 });
 
 const admin = createRoute({ getParentRoute: () => rootRoute, path: "/admin", component: Admin });
