@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { type Book, type BookInput, bookStatuses, bookTextLimits } from "../shared/books.ts";
 import { copyBook, requestBooks, type Session, statusNames } from "./books.ts";
 
-export type Selection = { mode: "new" } | { mode: "edit" | "copy"; book: Book };
+export type Selection = { mode: "new" } | { mode: "edit" | "copy"; book: Book; receive?: boolean };
 
 type Props = {
   selection: Selection;
@@ -17,6 +17,7 @@ type Props = {
 const labels = {
   title: "书名",
   original_title: "原名",
+  aliases: "别名",
   creator: "作者",
   identifier_value: "ISBN / 条形码",
   region: "发行地区",
@@ -39,7 +40,8 @@ export function BookEditor({
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
-  const [changed, setChanged] = useState(false);
+  const receiving = selection.mode === "edit" && selection.receive === true;
+  const [changed, setChanged] = useState(receiving);
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
   const current = selection.mode === "edit" ? selection.book : undefined;
@@ -103,6 +105,10 @@ export function BookEditor({
       if (response.status === 401 || response.status === 403) return onExpire();
       if (response.status === 404 || response.status === 409) {
         const { error } = await response.json();
+        if (error === "metadata_conflict") {
+          setError("旧档案的别名格式不同，已保留原值。请清空新填的别名后重试。");
+          return;
+        }
         if (!input && (error === "signature_conflict" || error === "image_conflict")) {
           setError("这本书关联了图片或签名档案，暂不能删除。");
           return;
@@ -155,6 +161,7 @@ export function BookEditor({
           for (const key of Object.keys(labels) as (keyof typeof labels)[]) {
             if (key !== "title" && fields.has(key)) input[key] = value(key) || null;
           }
+          if (current && input.aliases === (current.aliases ?? null)) delete input.aliases;
           void write(input);
         }}
       >
@@ -175,6 +182,7 @@ export function BookEditor({
             {current && `#${current.id.slice(-6)}　`}
             {readOnly ? "公开条目只读。" : "私密收藏，仅馆主可见。"}
           </p>
+          {receiving && <p>已选“已入库”，请核对版本后保存。</p>}
           {selection.mode === "copy" && <p>只沿用书目信息，签名和存放位置请另填。</p>}
           <fieldset disabled={busy || readOnly}>
             {field("title")}
@@ -182,7 +190,10 @@ export function BookEditor({
               {field("creator")}
               <label>
                 收藏状态
-                <select name="status" defaultValue={initial.status ?? "owned"}>
+                <select
+                  name="status"
+                  defaultValue={receiving ? "owned" : (initial.status ?? "owned")}
+                >
                   {bookStatuses.map((value) => (
                     <option key={value} value={value}>
                       {statusNames[value]}
@@ -192,6 +203,7 @@ export function BookEditor({
               </label>
             </div>
             {field("identifier_value")}
+            {field("aliases", "多个别名用逗号分隔，仅馆主可见")}
             <div className="book-pair">
               {field("publisher_or_label")}
               {field("edition_note", "如 初版一刷")}
