@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type Book, type BookStatus, bookStatuses } from "../shared/books.ts";
 import { createBookSearch } from "../shared/search.ts";
-import { groupMatches, indexBooks, requestBooks, type Session, statusNames } from "./books.ts";
+import {
+  createShelfNotice,
+  groupMatches,
+  indexBooks,
+  requestBooks,
+  type Session,
+  statusNames,
+} from "./books.ts";
 import { BookEditor, type Selection } from "./editor.tsx";
 import study from "./study.svg";
 import "./books.css";
@@ -70,7 +77,9 @@ export default function Bookshelf({
   const [limit, setLimit] = useState(batchSize);
   const [filter, setFilter] = useState<Filter>("all");
   const [selection, select] = useState<Selection>();
-  const [message, announce] = useState("");
+  const [message, setMessage] = useState("");
+  const [{ announce, cancel }] = useState(() => createShelfNotice(setMessage));
+  useEffect(() => cancel, [cancel]);
 
   useEffect(() => {
     function connectionChanged() {
@@ -227,8 +236,10 @@ export default function Bookshelf({
           ))}
         </div>
       )}
-      <div role="status" className="shelf-message">
+      <div role="status" className="shelf-notice">
         {message}
+      </div>
+      <div role="status" className="shelf-message">
         {offline ? (
           <p>网络已断开，暂时无法查重。恢复连接后将重新加载。</p>
         ) : unavailable ? (

@@ -6,6 +6,18 @@ export const statusNames = { owned: "已入库", preorder: "在途", wishlist: "
 
 export type Session = { csrfToken: string; signal: AbortSignal };
 
+export function createShelfNotice(show: (text: string) => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cancel = () => clearTimeout(timer);
+  function announce(text: string) {
+    // Restart even when two saves produce exactly the same text.
+    cancel();
+    show(text);
+    if (text) timer = setTimeout(() => show(""), 3000);
+  }
+  return { announce, cancel };
+}
+
 export function copyBook(book: Book): BookInput {
   const {
     title,
