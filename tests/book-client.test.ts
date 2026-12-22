@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   canPublishBook,
   copyBook,
+  createShelfNotice,
   groupMatches,
   indexBooks,
   publicBookFields,
@@ -135,4 +136,23 @@ test("only reviewed book fields reach the preview and signer publication require
   }
   assert.equal(canPublishBook(original), false);
   assert.deepEqual(visibilityPatch(original, true), { revision: 2, visibility: "private" });
+});
+
+test("success notices expire three seconds after the latest save, even for the same title", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const messages: string[] = [];
+  const { announce, cancel } = createShelfNotice((text) => messages.push(text));
+  const saved = "已保存《雾港图鉴》";
+  announce(saved);
+  t.mock.timers.tick(1500);
+  announce(saved);
+  t.mock.timers.tick(2999);
+  assert.deepEqual(messages, [saved, saved]);
+  t.mock.timers.tick(1);
+  assert.deepEqual(messages, [saved, saved, ""]);
+
+  announce("已删除这一本");
+  cancel();
+  t.mock.timers.tick(3000);
+  assert.equal(messages.at(-1), "已删除这一本");
 });

@@ -234,6 +234,24 @@ main:has(.bookshelf) {
 .book-state[data-state="preorder"] {
   color: var(--accent);
 }
+.shelf-notice:not(:empty) {
+  position: fixed;
+  z-index: 1;
+  bottom: calc(1.5rem + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background: var(--ink);
+  color: var(--paper);
+  padding: 0.65rem 1rem;
+  border-radius: 6px;
+  width: max-content;
+  max-width: 80vw;
+  box-sizing: border-box;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .shelf-message:has(p) {
   padding-top: 1rem;
 }
