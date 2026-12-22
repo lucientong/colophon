@@ -1,0 +1,157 @@
+.study-scene {
+  --light-level: 0;
+  --lamp-x: 84%;
+  --wall: light-dark(#aa9b79, #0b211e);
+  --sun: light-dark(#fff0cf, #254641);
+  position: relative;
+  width: 100%;
+  height: clamp(340px, 62vw, 500px);
+  overflow: hidden;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 22% 34%, var(--sun), transparent 79%), var(--wall);
+  border-radius: 6px;
+}
+.study-scene[data-lit="true"] {
+  --light-level: 1;
+}
+.study-backdrop,
+.study-walnut {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.study-backdrop {
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0 28%,
+    #150f0b26 28.5%,
+    #fffde210 28.8%,
+    #16150940 29%,
+    #fff7c533 29.3%,
+    transparent 29.5% 33.333%
+  );
+  box-shadow: inset 0 2px 50px #1f140f52;
+}
+.study-backdrop::before {
+  content: "";
+  position: absolute;
+  inset: -10%;
+  background: linear-gradient(
+    119deg,
+    #23180d38 14%,
+    transparent 14% 26%,
+    #281c1440 26% 28%,
+    transparent 28% 41%,
+    #38250e38 41% 43%,
+    transparent 43% 56%,
+    #3b2a133d 56%
+  );
+  filter: blur(7px);
+  mix-blend-mode: multiply;
+}
+.study-backdrop::after,
+.study-walnut::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: var(--light-level);
+  background: radial-gradient(
+    ellipse 35% 51% at var(--lamp-x) 59%,
+    #ffd987ac,
+    #db882b2e 65%,
+    transparent
+  );
+}
+.study-walnut {
+  top: 76%;
+  background:
+    linear-gradient(
+      180deg,
+      #210e0699 0,
+      transparent 48%,
+      #2810074d 80%,
+      #f9bf795e 81%,
+      #4a2614 82%,
+      #241105 88%,
+      #d2985b75 90%,
+      #280f0aba 94%
+    ),
+    url("./wood.webp") center / 100% 100%;
+  box-shadow:
+    0 -2px 0 #3a2518,
+    0 -13px 0 #613f29,
+    0 -16px 0 #412616,
+    0 -18px 0 #94724e,
+    0 -22px 18px #2b150953;
+}
+.study-walnut::after {
+  background: radial-gradient(
+    ellipse 47% 79% at var(--lamp-x) 30%,
+    #fec779ad,
+    #ffa64429 70%,
+    transparent
+  );
+}
+.study-lamp {
+  position: absolute;
+  left: var(--lamp-x);
+  transform: translateX(-50%);
+  bottom: 15%;
+  width: min(26%, 247px);
+  padding: 0;
+  isolation: isolate;
+}
+.study-lamp img {
+  width: 100%;
+  height: auto;
+  filter: saturate(0.72) brightness(0.8);
+}
+.study-lamp[aria-pressed="true"] img {
+  filter: saturate(0.91);
+}
+.study-lamp::before,
+.study-lamp::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.study-lamp::before {
+  inset: 92% -2% -4% -25%;
+  background: radial-gradient(ellipse at 60% 48%, #190a03 0 21%, #17080388 32%, transparent 63%);
+}
+.study-lamp::after {
+  inset: 26.8% 10% 71.6%;
+  border-radius: 50%;
+  background: #fff3bd;
+  opacity: var(--light-level);
+  box-shadow:
+    0 3px 10px 4px #ffe191e0,
+    0 12px 26px 13px #ffcf5d7d;
+}
+@media (max-width: 620px) {
+  .study-scene {
+    --lamp-x: 89%;
+  }
+  .study-lamp {
+    width: min(37%, 169px);
+    bottom: 19%;
+    filter: blur(1.1px);
+  }
+  .study-lamp img {
+    transform: scaleY(1.23);
+    transform-origin: bottom;
+  }
+  .study-lamp::after {
+    inset: 10% 10% 88%;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .study-lamp::after,
+  .study-backdrop::after,
+  .study-walnut::after,
+  .study-lamp img {
+    transition:
+      opacity 0.45s,
+      filter 0.45s;
+  }
+}

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EditionSpread } from "./edition-spread.tsx";
+import { BookWall, Desk, EmptyStudy } from "./exhibition.tsx";
+import { exhibitionState } from "./exhibition-state.ts";
 import {
   filterPublicBooks,
   loadPublicBooks,
@@ -7,7 +9,6 @@ import {
   type PublicBook,
   type PublicDetail,
 } from "./public-books.ts";
-import study from "./study.svg";
 import "./public-library.css";
 
 const batch = 24;
@@ -128,7 +129,39 @@ function Detail({
   );
 }
 
+const viewKey = "colophon.public.view";
+
+function initialCatalog() {
+  try {
+    return localStorage.getItem(viewKey) === "catalog";
+  } catch {
+    return false;
+  }
+}
+
 export function PublicLibrary() {
+  const [catalog, setCatalog] = useState(initialCatalog);
+  const [active, setActive] = useState<string>();
+  const result = useRef<HTMLDivElement>(null);
+  function switchMode(next: boolean) {
+    if (next === catalog) return;
+    setCatalog(next);
+    try {
+      localStorage.setItem(viewKey, next ? "catalog" : "study");
+    } catch {
+      // The mode still works for this visit when storage is blocked.
+    }
+    requestAnimationFrame(() => {
+      result.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  function open(id: string) {
+    setActive(id);
+    setSelected(id);
+    setNotice("");
+  }
+
   const [books, setBooks] = useState<PublicBook[]>();
   const [failed, setFailed] = useState(false);
   const pending = useRef<AbortController | null>(null);
@@ -142,6 +175,7 @@ export function PublicLibrary() {
   const refresh = useCallback((message = "") => {
     setBooks(undefined);
     setSelected(undefined);
+    setActive(undefined);
     setNotice(message);
     setFailed(false);
     pending.current?.abort();
@@ -186,13 +220,15 @@ export function PublicLibrary() {
   function changeQuery(value: string) {
     setQuery(value);
     setLimit(batch);
+    setActive(undefined);
     setNotice("");
   }
 
-  if (!books?.length || !matches) {
+  const visible = matches?.slice(0, limit) ?? [];
+  const { scene, current } = exhibitionState(books?.length ?? 0, visible, active);
+  if (!books || !matches || scene === "empty") {
     return (
-      <section>
-        <img className="study" src={study} alt="" width={560} height={308} />
+      <section className="library library-empty">
         {notice && <p role="status">{notice}</p>}
         {failed ? (
           <>
@@ -205,6 +241,7 @@ export function PublicLibrary() {
           <p role="status">正在读取公开馆藏…</p>
         ) : (
           <>
+            <EmptyStudy />
             <h1>暂无公开馆藏</h1>
             <p>馆主还未展出藏品，欢迎改日再来。</p>
           </>
@@ -213,6 +250,7 @@ export function PublicLibrary() {
     );
   }
 
+  const View = scene === "wall" ? BookWall : Desk;
   return (
     <section className="library">
       <div className="library-heading">
@@ -222,7 +260,14 @@ export function PublicLibrary() {
             共 {books.length} 本　·　亲签 {books.filter((b) => b.has_signed).length} 本
           </p>
         </div>
-        <img src={study} alt="" width={560} height={308} />
+        <div className="library-modes">
+          <button type="button" aria-pressed={!catalog} onClick={() => switchMode(false)}>
+            书房
+          </button>
+          <button type="button" aria-pressed={catalog} onClick={() => switchMode(true)}>
+            目录
+          </button>
+        </div>
       </div>
       <search>
         <label>
@@ -269,6 +314,7 @@ export function PublicLibrary() {
             setSigned(!signed);
             setNotice("");
             setLimit(batch);
+            setActive(undefined);
           }}
         >
           <svg
@@ -290,27 +336,36 @@ export function PublicLibrary() {
         {(signed || query.trim()) &&
           (matches.length ? `找到 ${matches.length} 本` : "没有匹配的公开藏书")}
       </div>
-      <ul>
-        {matches.slice(0, limit).map((book) => (
-          <li key={book.id}>
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              onClick={() => {
-                setNotice("");
-                setSelected(book.id);
-              }}
-            >
-              <Binding title={book.title} />
-              {book.has_signed && <span className="library-seal">亲签</span>}
-              <strong>{book.title}</strong>
-              <span className="library-byline">
-                {[book.creator, book.edition_note || book.release_year].filter(Boolean).join(" · ")}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      <div className="library-results" ref={result}>
+        {catalog ? (
+          <ul>
+            {visible.map((book, index) => (
+              <li key={book.id}>
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-current={current === index}
+                  onClick={(event) => {
+                    event.currentTarget.focus({ preventScroll: true });
+                    open(book.id);
+                  }}
+                >
+                  <Binding title={book.title} />
+                  {book.has_signed && <span className="library-seal">亲签</span>}
+                  <strong>{book.title}</strong>
+                  <span className="library-byline">
+                    {[book.creator, book.edition_note || book.release_year]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <View books={visible} current={current} open={open} pick={setActive} Binding={Binding} />
+        )}
+      </div>
       {matches.length > limit && (
         <button type="button" className="library-more" onClick={() => setLimit(limit + batch)}>
           查看更多
