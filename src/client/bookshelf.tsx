@@ -10,6 +10,7 @@ import {
   statusNames,
 } from "./books.ts";
 import { BookEditor, type Selection } from "./editor.tsx";
+import { readOwnerView, remember } from "./preferences.ts";
 import study from "./study.svg";
 import "./books.css";
 
@@ -17,7 +18,36 @@ const batchSize = 40;
 type Filter = BookStatus | "all";
 type Index = { search: ReturnType<typeof createBookSearch> };
 
-function BookRow({ book, select }: { book: Book; select: (selection: Selection) => void }) {
+type EntryProps = { book: Book; select: (selection: Selection) => void };
+
+function BookSpine({ book, select }: EntryProps) {
+  const label = [
+    book.title,
+    book.creator,
+    statusNames[book.status],
+    book.visibility === "public" ? "公开" : "私密",
+    `#${book.id.slice(-6)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <li>
+      <button
+        type="button"
+        className="owner-spine"
+        data-shade={book.title.charCodeAt(0) % 4}
+        title={label}
+        aria-label={`编辑 · ${label}`}
+        onClick={() => select({ mode: "edit", book })}
+      >
+        <strong>{book.title}</strong>
+        <small>{statusNames[book.status]}</small>
+      </button>
+    </li>
+  );
+}
+
+function BookRow({ book, select }: EntryProps) {
   const canReceive = book.status !== "owned" && book.visibility === "private";
   return (
     <li>
@@ -69,6 +99,8 @@ export default function Bookshelf({
   onExpire: () => void;
   signOut: () => void;
 }) {
+  const [view, setView] = useState(readOwnerView);
+  const Entry = view === "study" ? BookSpine : BookRow;
   const [index, setIndex] = useState<Index>();
   const [failed, setFailed] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
@@ -169,7 +201,36 @@ export default function Bookshelf({
   return (
     <section className="bookshelf">
       <div className="owner">
-        <span>馆主书房</span>
+        <span>
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            aria-hidden="true"
+          >
+            <rect x="3" y="7" width="10" height="8" rx="1.5" />
+            <path d="M5 7V5a3 3 0 0 1 6 0v2" />
+          </svg>
+          仅馆主可见
+        </span>
+        <fieldset className="owner-view" aria-label="馆主视图">
+          {(["catalog", "study"] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={view === mode}
+              onClick={() => {
+                setView(mode);
+                remember("colophon.owner.view", mode);
+              }}
+            >
+              {mode === "catalog" ? "目录" : "书房"}
+            </button>
+          ))}
+        </fieldset>
         <button type="button" onClick={signOut}>
           退出登录
         </button>
@@ -204,7 +265,7 @@ export default function Bookshelf({
           autoComplete="off"
           spellCheck={false}
           aria-label="查找藏书"
-          placeholder="书名、作者、ISBN 或签名人"
+          placeholder="查重 · ISBN、书名、作者或签名人"
           value={query}
           onChange={(event) => changeQuery(event.target.value)}
         />
@@ -290,9 +351,9 @@ export default function Bookshelf({
                         <small>已入库 {owned} 本</small>
                       </h2>
                     )}
-                    <ul className="book-list">
+                    <ul className={view === "study" ? "owner-rack" : "book-list"}>
                       {page.map((book) => (
-                        <BookRow key={book.id} book={book} select={select} />
+                        <Entry key={book.id} book={book} select={select} />
                       ))}
                     </ul>
                   </div>

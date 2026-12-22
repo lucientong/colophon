@@ -1,7 +1,8 @@
 main:has(.bookshelf) {
   display: block;
+  align-content: start;
   text-align: left;
-  padding-block: 1rem 3rem;
+  padding-block: 0.4rem 3rem;
   min-width: 0;
 }
 .bookshelf {
@@ -25,8 +26,101 @@ main:has(.bookshelf) {
   letter-spacing: 0.12em;
   color: var(--soft);
 }
+.owner {
+  gap: 0 6px;
+  flex-wrap: wrap;
+}
+.owner > span,
+.owner-view {
+  display: flex;
+  align-items: center;
+}
+.owner > span {
+  gap: 5px;
+  color: var(--accent);
+  letter-spacing: 0.04em;
+}
+.owner > button {
+  padding-inline: 0;
+  letter-spacing: 0.04em;
+}
+.owner-view {
+  margin: 0 0.6rem 0 auto;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 2px;
+}
+.owner-view button {
+  border-radius: 4px;
+  padding: 0 0.65rem;
+  font-size: 14px;
+  letter-spacing: 0;
+}
+.owner-rack {
+  --row: 236px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  grid-auto-rows: var(--row);
+  align-items: end;
+  column-gap: 2px;
+  padding: 0 6px;
+  margin: 0;
+  list-style: none;
+  background:
+    linear-gradient(
+      to top,
+      #38220922,
+      transparent 3px,
+      #92714e 3px,
+      #cba87c 8px,
+      #38220933 9px,
+      transparent 55px
+    )
+    0 0 / 100% var(--row);
+}
+.owner-rack li {
+  padding-bottom: 8px;
+}
+.owner-spine {
+  width: 100%;
+  height: 201px;
+  padding: 19px 0 12px;
+  flex-direction: column;
+  justify-content: space-between;
+  border-radius: 4px 4px 2px 2px;
+  background:
+    linear-gradient(90deg, #0003, #fff1 12%, transparent 36%, #0001 80%, #0004),
+    linear-gradient(#f6d59999, #f6d59999) top 9px center / 100% 2px no-repeat,
+    linear-gradient(#f6d59999, #f6d59999) bottom 33px center / 100% 1px no-repeat,
+    #346056;
+  color: #fff4d7;
+  box-shadow: 1px 1px 3px #0003;
+}
+.owner-spine strong {
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-height: calc(100% - 30px);
+  font: 600 17px / 1.4 var(--serif);
+  letter-spacing: 0.1em;
+}
+.owner-spine small {
+  font-size: 11px;
+}
+.bookshelf .owner-spine:hover,
+.bookshelf .owner-spine:focus-visible {
+  color: white;
+  transform: translateY(-4px);
+}
+.owner-rack li:nth-child(3n + 2) .owner-spine {
+  height: 215px;
+}
+.owner-rack li:nth-child(5n + 3) .owner-spine {
+  height: 192px;
+}
 .book-title {
-  margin: 0.5rem 0 1.35rem;
+  margin: 0.4rem 0 0.85rem;
 }
 .book-title h1,
 .editor-nav h2 {
@@ -46,7 +140,7 @@ main:has(.bookshelf) {
   background: var(--surface);
   border: 1px solid var(--rule);
   border-radius: 6px;
-  margin-bottom: 1rem;
+  margin-bottom: 0.45rem;
   padding-left: 0.85rem;
   color: var(--soft);
 }
@@ -112,7 +206,8 @@ main:has(.bookshelf) {
 .book-tabs {
   border-bottom: 1px solid var(--rule);
   justify-content: flex-start;
-  gap: 1.8rem;
+  flex-wrap: wrap;
+  gap: 0 1.8rem;
 }
 .book-tabs button {
   gap: 0.4em;
@@ -128,6 +223,11 @@ main:has(.bookshelf) {
 .book-tabs [aria-pressed="true"] {
   color: var(--accent);
   border-color: currentColor;
+}
+.bookshelf .owner-view [aria-pressed="true"] {
+  color: var(--paper);
+  font-weight: 600;
+  background: var(--ink);
 }
 .book-empty {
   padding-block: 2rem;
@@ -185,15 +285,25 @@ main:has(.bookshelf) {
     0 2px 0 #c5bda8,
     0 3px 0 #82765c,
     1px 4px 5px #3019001a;
+  position: relative;
   writing-mode: vertical-rl;
 }
-.binding[data-shade="1"] {
+.binding::before {
+  content: "";
+  position: absolute;
+  inset: 5px 4px 5px 8px;
+  border: 1px solid #fce3af70;
+}
+.book-info > span:empty {
+  display: none;
+}
+:is(.binding, .owner-spine)[data-shade="1"] {
   background-color: #944a35;
 }
-.binding[data-shade="2"] {
+:is(.binding, .owner-spine)[data-shade="2"] {
   background-color: #47556b;
 }
-.binding[data-shade="3"] {
+:is(.binding, .owner-spine)[data-shade="3"] {
   background-color: #876538;
 }
 .book-info {
@@ -337,13 +447,19 @@ main:has(.bookshelf) {
   color: var(--accent);
 }
 @media (max-width: 560px) {
+  .book-title h1 {
+    font-size: 24px;
+  }
+  .book-search input::placeholder {
+    font-size: 14px;
+  }
   .book-tabs {
     gap: 0;
     justify-content: space-between;
   }
   .book-entry {
-    gap: 0.85rem;
-    padding-block: 1rem;
+    gap: 0.7rem;
+    padding-block: 0.85rem;
   }
   .book-info {
     font-size: 13px;
@@ -371,7 +487,7 @@ main:has(.bookshelf) {
     padding-inline: 0.8rem;
   }
 }
-@media (max-width: 460px) {
+@media (max-width: 350px) {
   .book-tabs button {
     flex-direction: column;
     gap: 2px;
