@@ -68,7 +68,7 @@ function Photo({
   );
 }
 
-function Gallery({
+export function Gallery({
   access,
   images,
   start,
