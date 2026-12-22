@@ -17,6 +17,7 @@ test("only explicit preview builds can use external Access settings", (t) => {
     CSRF_SECRET: "synthetic-test-value-for-preview-only",
   };
   // This test runs in its own Node process. Never read account settings from the developer's shell.
+  delete process.env.PREVIEW_ENABLE_WORKERS_DEV;
   delete process.env.PREVIEW_ACCOUNT_ID;
   delete process.env.PREVIEW_D1_ID;
   delete process.env.PREVIEW_SECRETS_FILE;
@@ -39,9 +40,45 @@ test("only explicit preview builds can use external Access settings", (t) => {
   writeFileSync(path, JSON.stringify(settings));
   const target = preview();
   assert.equal(target.worker?.name, "colophon-preview");
+  assert.equal(target.worker?.workersDev, false);
+  assert.equal(target.worker?.previewUrls, false);
   assert.equal(target.worker?.env.PHOTOS.name, "colophon-preview-photos");
   assert.notEqual(target.worker?.env.DB.id, local.worker?.env.DB.id);
   for (const secret of Object.values(settings)) {
     assert.equal(JSON.stringify(target).includes(secret), false);
+  }
+
+  const origin = "https://colophon-preview.demo-1.workers.dev";
+  function withOrigin(ADMIN_ORIGIN: string) {
+    writeFileSync(path, JSON.stringify({ ...settings, ADMIN_ORIGIN }));
+    return preview().worker;
+  }
+  for (const value of ["0", "true", " 1", "1 "]) {
+    process.env.PREVIEW_ENABLE_WORKERS_DEV = value;
+    assert.equal(withOrigin(origin)?.workersDev, false);
+  }
+
+  process.env.PREVIEW_ENABLE_WORKERS_DEV = "1";
+  const enabled = withOrigin(origin);
+  assert.equal(enabled?.workersDev, true);
+  assert.equal(enabled?.previewUrls, false);
+  assert.equal(JSON.stringify(enabled).includes(origin), false);
+  const offline = config({ mode: "cf-local", isPreview: false });
+  assert.equal(offline.worker?.workersDev, false);
+  assert.equal(offline.worker?.previewUrls, false);
+  for (const invalid of [
+    settings.ADMIN_ORIGIN,
+    origin.replace("https:", "http:"),
+    origin.replace("colophon-preview", "other-worker"),
+    origin.replace("demo-1", "extra.demo-1"),
+    origin.replace("demo-1", ""),
+    origin.replace("demo-1", "-demo"),
+    origin.replace("demo-1", "demo-"),
+    origin.replace("demo-1", "a".repeat(64)),
+    `${origin}.example`,
+    `${origin}:443`,
+    `${origin}/admin`,
+  ]) {
+    assert.throws(() => withOrigin(invalid), /external/);
   }
 });
