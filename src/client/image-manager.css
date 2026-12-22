@@ -1,0 +1,108 @@
+.image-manager {
+  display: flex;
+  flex-direction: column;
+  max-height: 92dvh;
+}
+.image-manager p {
+  font-size: 14px;
+  margin: 0.5rem 0;
+}
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(125px, 100%), 1fr));
+  gap: 1rem 0.6rem;
+  margin-top: 1rem;
+}
+.photo-grid > div {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--rule);
+}
+.photo-frame,
+.photo-pan > div {
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+}
+.photo-frame {
+  position: relative;
+  aspect-ratio: 4 / 5;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.photo-frame img,
+.photo-pan img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.photo-frame button:last-child {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  cursor: zoom-in;
+}
+.photo-frame button:first-child {
+  z-index: 1;
+}
+.photo-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: auto;
+  flex-wrap: wrap;
+}
+.book-editor .photo-choice {
+  display: grid;
+  place-items: center;
+  position: relative;
+  min-height: 44px;
+  min-width: 44px;
+  overflow: hidden;
+  font-size: 16px;
+}
+.book-editor .photo-choice input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.photo-choice:focus-within {
+  outline: 2px solid var(--accent);
+}
+.photo-choice:has(:disabled) {
+  opacity: 0.55;
+}
+.image-manager fieldset .photo-choice {
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 5px;
+}
+.book-editor .image-viewer {
+  padding: 0;
+  width: min(96vw, 1100px);
+  max-width: none;
+  height: 94dvh;
+  max-height: none;
+}
+.image-viewer[open] {
+  display: flex;
+  flex-direction: column;
+}
+.photo-pan {
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+}
+.photo-pan > div {
+  position: relative;
+}
+.image-viewer .photo-controls {
+  padding: 0.35rem;
+}
+.image-viewer .photo-controls button {
+  min-width: 44px;
+  padding-inline: 0.25rem;
+}

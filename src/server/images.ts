@@ -1,0 +1,232 @@
+import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { imageTypes, type PrivateImage } from "../shared/private-images.ts";
+import type { BookEnv } from "./books.ts";
+import { webp } from "./webp.ts";
+
+type Bucket = {
+  put(key: string, value: ArrayBuffer): Promise<unknown>;
+  get(key: string): Promise<{ body: ReadableStream } | null>;
+  delete(key: string): Promise<void>;
+  list(options: { prefix: string; cursor?: string; limit: number }): Promise<{
+    objects: { key: string; uploaded: Date }[];
+    truncated: boolean;
+    cursor?: string;
+  }>;
+};
+type Env = BookEnv["Bindings"] & { PHOTOS: Bucket };
+type Pair = { r2_key: string; thumb_r2_key: string };
+type Item = { revision: number; visibility: string };
+export const images = new Hono<{ Bindings: Env }>();
+const prefix = "item-images/v1/";
+const collection = "/items/:id/images";
+const member = "/items/:id/images/:imageId";
+
+function snapshot(db: Env["DB"], id: string) {
+  return [
+    db.prepare("SELECT revision, visibility FROM items WHERE id=?").bind(id),
+    db
+      .prepare(
+        "SELECT id,image_type,caption FROM item_images WHERE item_id=? ORDER BY sort_order,rowid",
+      )
+      .bind(id),
+  ];
+}
+function respond(c: Context, results: { results: unknown[] }[]) {
+  const item = results.at(-2)?.results[0] as Item | undefined;
+  return item
+    ? c.json({ revision: item.revision, images: results.at(-1)?.results })
+    : c.json({ error: "not_found" }, 404);
+}
+images.get(collection, async (c) =>
+  respond(c, await c.env.DB.batch(snapshot(c.env.DB, c.req.param("id")))),
+);
+images.get(member, async (c) => {
+  const size = c.req.query("size");
+  if (size !== "full" && size !== "thumb") return c.json({ error: "invalid_input" }, 400);
+  const { id, imageId } = c.req.param();
+  const result = await c.env.DB.prepare(
+    "SELECT r2_key,thumb_r2_key FROM item_images WHERE item_id=? AND id=?",
+  )
+    .bind(id, imageId)
+    .all();
+  const row = result.results[0] as Pair | undefined;
+  const object = row && (await c.env.PHOTOS.get(size === "full" ? row.r2_key : row.thumb_r2_key));
+  return object
+    ? c.body(object.body, 200, {
+        "Content-Type": "image/webp",
+        "X-Content-Type-Options": "nosniff",
+      })
+    : c.json({ error: "not_found" }, 404);
+});
+
+// Never reuse a key. Recheck both kinds of references even on a lost batch
+// acknowledgement. Only this writer's immutable objects are eligible.
+async function reclaim(env: Env, key: string) {
+  if (
+    !key.startsWith(prefix) ||
+    !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/(full|thumb)\.webp$/.test(
+      key.slice(prefix.length),
+    )
+  )
+    return false;
+  const refs = await env.DB.prepare(`SELECT 1 FROM item_images WHERE r2_key=? OR thumb_r2_key=?
+ UNION ALL SELECT 1 FROM shelf_slots WHERE photo_r2_key=? OR thumb_r2_key=? LIMIT 1`)
+    .bind(key, key, key, key)
+    .all();
+  if (refs.results.length) return false;
+  await env.PHOTOS.delete(key);
+  return true;
+}
+async function discard(env: Env, pair: Pair) {
+  // Cleanup failures do not change commit status. Retry via the paginated sweep.
+  for (const key of [pair.r2_key, pair.thumb_r2_key]) await reclaim(env, key).catch(() => false);
+}
+images.post("/images/cleanup", async (c) => {
+  const page = await c.env.PHOTOS.list({ prefix, limit: 20, cursor: c.req.query("cursor") });
+  let deleted = 0;
+  for (const object of page.objects) {
+    if (Date.now() - object.uploaded.getTime() > 86400000 && (await reclaim(c.env, object.key)))
+      deleted++;
+  }
+  return c.json({ deleted, cursor: page.truncated ? page.cursor : null });
+});
+
+async function parseUpload(c: Context) {
+  if (!/^multipart\/form-data;/i.test(c.req.header("Content-Type") ?? "")) return;
+  const form = await c.req.formData().catch(() => null);
+  if (!form) return;
+  const allowed = new Set(["revision", "image_type", "caption", "replace_id", "full", "thumb"]);
+  for (const name of form.keys()) if (!allowed.delete(name)) return;
+  const raw = form.get("revision"),
+    caption = form.get("caption") ?? "",
+    target = form.get("replace_id");
+  const type = imageTypes.find((type) => type === form.get("image_type"));
+  if (
+    !type ||
+    typeof raw !== "string" ||
+    !/^[1-9]\d*$/.test(raw) ||
+    !Number.isSafeInteger(Number(raw)) ||
+    typeof caption !== "string" ||
+    caption.length > 500 ||
+    caption.includes("\0") ||
+    (target !== null && (typeof target !== "string" || !target.trim()))
+  )
+    return;
+  const full = await webp(form.get("full"), 4194304, type === "cover" ? 1000 : 2000);
+  const thumb = await webp(form.get("thumb"), 524288, 360);
+  if (full && thumb)
+    return { revision: Number(raw), type, caption: caption.trim() || null, target, full, thumb };
+}
+type Upload = NonNullable<Awaited<ReturnType<typeof parseUpload>>>;
+async function write(
+  c: Context<{ Bindings: Env }>,
+  id: string,
+  revision: number,
+  target: string | null,
+  upload?: Upload,
+) {
+  const { DB: db, PHOTOS: bucket } = c.env;
+  const [itemResult, oldResult] = await db.batch([
+    db.prepare("SELECT revision,visibility FROM items WHERE id=?").bind(id),
+    db
+      .prepare(`SELECT p.*, EXISTS(SELECT 1 FROM signatures WHERE image_id=p.id) AS linked
+ FROM item_images p WHERE item_id=? AND (id=? OR (?='cover' AND image_type='cover'))`)
+      .bind(id, target, upload?.type ?? null),
+  ]);
+  const item = itemResult?.results[0] as Item | undefined;
+  if (!item) return c.json({ error: "not_found" }, 404);
+  if (item.visibility !== "private") return c.json({ error: "public_item" }, 409);
+  if (item.revision !== revision) return c.json({ error: "revision_conflict" }, 409);
+  const rows = oldResult?.results as (Pair & PrivateImage & { linked: number })[];
+  const old = rows.find((row) => row.id === target);
+  if (target && !old) return c.json({ error: "not_found" }, 404);
+  if (!upload && old?.linked) return c.json({ error: "signature_conflict" }, 409);
+  if (upload && (old ? old.image_type !== upload.type : rows.length))
+    return c.json({ error: "image_conflict" }, 409);
+
+  const base = prefix + crypto.randomUUID();
+  const next = { r2_key: `${base}/full.webp`, thumb_r2_key: `${base}/thumb.webp` };
+  const guard = "EXISTS (SELECT 1 FROM items WHERE id=? AND revision=? AND visibility='private')";
+  const args = [id, revision];
+  let change: ReturnType<typeof db.prepare>;
+  if (!upload) {
+    change = db
+      .prepare(`DELETE FROM item_images WHERE item_id=? AND id=? AND ${guard}
+ AND NOT EXISTS (SELECT 1 FROM signatures WHERE image_id=item_images.id) RETURNING id`)
+      .bind(id, target, ...args);
+  } else if (old) {
+    change = db
+      .prepare(`UPDATE item_images SET r2_key=?, thumb_r2_key=?, caption=?, is_public=0
+ WHERE item_id=? AND id=? AND image_type=? AND ${guard} RETURNING id`)
+      .bind(next.r2_key, next.thumb_r2_key, upload.caption, id, target, upload.type, ...args);
+  } else {
+    change = db
+      .prepare(`INSERT INTO item_images(id,item_id,image_type,caption,r2_key,thumb_r2_key)
+ SELECT ?,?,?,?,?,? WHERE ${guard} RETURNING id`)
+      .bind(
+        crypto.randomUUID(),
+        id,
+        upload.type,
+        upload.caption,
+        next.r2_key,
+        next.thumb_r2_key,
+        ...args,
+      );
+  }
+  let reclaimCandidate = true;
+  try {
+    if (upload) {
+      if (
+        !(await bucket.put(next.r2_key, upload.full)) ||
+        !(await bucket.put(next.thumb_r2_key, upload.thumb))
+      )
+        throw new Error("Upload failed");
+    }
+    // A stale image mutation is a no-op, not a transaction failure. Require
+    // the new unique key (or removal) before advancing the item revision.
+    const applied = upload
+      ? "EXISTS (SELECT 1 FROM item_images WHERE item_id=? AND r2_key=?)"
+      : "NOT EXISTS (SELECT 1 FROM item_images WHERE item_id=? AND id=?)";
+    // If the batch times out it can still commit after our next read. Keep
+    // both versions until the delayed sweep can verify references.
+    reclaimCandidate = false;
+    const result = await db.batch([
+      change,
+      db
+        .prepare(`UPDATE items SET revision=revision+1, updated_at=CURRENT_TIMESTAMP
+ WHERE id=? AND revision=? AND visibility='private' AND ${applied} RETURNING id`)
+        .bind(...args, id, upload ? next.r2_key : target),
+      ...snapshot(db, id),
+    ]);
+    if (!result[0]?.results.length || !result[1]?.results.length) {
+      reclaimCandidate = true;
+      return c.json({ error: "revision_conflict" }, 409);
+    }
+    if (old) await discard(c.env, old);
+    return respond(c, result);
+  } finally {
+    if (upload && reclaimCandidate) await discard(c.env, next);
+  }
+}
+const limit = (maxSize: number) =>
+  bodyLimit({ maxSize, onError: (c) => c.json({ error: "invalid_input" }, 413) });
+images.post(collection, limit(5 * 1024 * 1024), async (c) => {
+  const data = await parseUpload(c);
+  return data
+    ? write(c, c.req.param("id"), data.revision, data.target, data)
+    : c.json({ error: "invalid_input" }, 400);
+});
+images.delete(member, limit(1024), async (c) => {
+  const body = /^application\/json(?:;|$)/i.test(c.req.header("Content-Type") ?? "")
+    ? await c.req.json<{ revision: number }>().catch(() => null)
+    : null;
+  if (
+    !body ||
+    Object.keys(body).length !== 1 ||
+    !Number.isSafeInteger(body.revision) ||
+    body.revision < 1
+  )
+    return c.json({ error: "invalid_input" }, 400);
+  return write(c, c.req.param("id"), body.revision, c.req.param("imageId"));
+});
