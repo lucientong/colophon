@@ -12,6 +12,13 @@
     100% / 1.75 system-ui,
     sans-serif;
 }
+/* Keep these schemes in CSS so production transforms of light-dark() follow the override. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
 body,
 h1,
 h2,
