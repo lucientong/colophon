@@ -13,6 +13,7 @@ import {
 import { ImageManager } from "./image-manager.tsx";
 import { MediaFields, readMetadata } from "./media-fields.tsx";
 import { PublishPreview } from "./publish-preview.tsx";
+import { SignatureEditor } from "./signature-editor.tsx";
 
 export type Selection = { mode: "new" } | { mode: "edit" | "copy"; book: Book; receive?: boolean };
 
@@ -54,6 +55,7 @@ export function BookEditor({
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [photos, setPhotos] = useState(false);
+  const [archive, setArchive] = useState(false);
   const [preview, setPreview] = useState(false);
   const [busy, setBusy] = useState(false);
   const receiving = selection.mode === "edit" && selection.receive === true;
@@ -197,6 +199,21 @@ export function BookEditor({
           }
         />
       );
+    if (archive && current && !readOnly)
+      return (
+        <SignatureEditor
+          book={current}
+          session={session}
+          busy={busy}
+          changed={changed}
+          setBusy={setBusy}
+          setChanged={setChanged}
+          onBack={() => setArchive(false)}
+          onExpire={onExpire}
+          onSaved={() => onSaved(current)}
+          onRefresh={onRefresh}
+        />
+      );
     if (preview && current) {
       return (
         <PublishPreview
@@ -264,6 +281,16 @@ export function BookEditor({
                 管理图片
               </button>
             )}
+            {current && !readOnly && (
+              <button
+                className="secondary"
+                type="button"
+                disabled={busy || stale || changed}
+                onClick={() => setArchive(true)}
+              >
+                签名档案
+              </button>
+            )}
             {canPublish && (
               <button
                 type="button"
@@ -281,7 +308,7 @@ export function BookEditor({
             <p>关联图片或复杂签名档案的藏品暂不能公开。</p>
           )}
           {current && !readOnly && changed && (
-            <p>请先保存修改，再管理图片{canPublish && "或预览公开内容"}。</p>
+            <p>请先保存修改，再管理图片、签名档案{canPublish && "或预览公开内容"}。</p>
           )}
           {readOnly && <p>转为私密后，访客将无法再次查看该藏品。</p>}
           {receiving && <p>已选“已入库”，请核对版本后保存。</p>}
@@ -357,7 +384,10 @@ export function BookEditor({
             </div>
             <div className="book-pair">
               {current?.signer_editable === false ? (
-                <p>签名档案只读　{current.signer_names.join("、")}</p>
+                <p>
+                  {readOnly ? "签名档案只读" : "请在签名档案中编辑"}　
+                  {current.signer_names.join("、")}
+                </p>
               ) : (
                 field("signer_name")
               )}
