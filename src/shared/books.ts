@@ -2,6 +2,7 @@ export const bookTextLimits = {
   title: 300,
   creator: 300,
   original_title: 300,
+  aliases: 500,
   publisher_or_label: 300,
   region: 32,
   language: 32,
@@ -23,7 +24,9 @@ export type BookInput = {
   [K in Exclude<keyof typeof bookTextLimits, "title">]?: string | null;
 };
 
-export type Book = Required<BookInput> & {
+export type Book = Required<Omit<BookInput, "aliases">> & {
+  aliases?: string;
+  inscriptions?: string[];
   id: string;
   revision: number;
   visibility: "private" | "public";

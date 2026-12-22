@@ -229,3 +229,99 @@ test("safe edits preserve complex signatures, private photos and extended metada
     "私密题词",
   );
 });
+
+test("private aliases merge into metadata without losing other fields or bypassing revision checks", async () => {
+  const item = await add({ aliases: "  雾港, 霧港  " });
+  assert.equal(item.aliases, "雾港, 霧港");
+  const path = `/items/${item.id}`;
+  const metadata = () =>
+    JSON.parse(String(db.prepare("SELECT extra_metadata FROM items").get()?.extra_metadata));
+  assert.deepEqual(metadata(), { aliases: item.aliases });
+  db.exec(
+    `UPDATE items SET extra_metadata=json_set(extra_metadata,'$.pages',123,'$.tags',json('["original"]'))`,
+  );
+  const alias = '港，"霧"';
+  const updated = await request("PATCH", path, { revision: 1, aliases: alias });
+  assert.equal((await updated.json()).item.aliases, alias);
+  await request("PATCH", path, { revision: 1, aliases: "stale" }, 409);
+  const edited = await request("PATCH", path, { revision: 2, title: "新标题" });
+  assert.equal((await edited.json()).item.aliases, alias);
+  assert.deepEqual(metadata(), { aliases: alias, pages: 123, tags: ["original"] });
+  const clear = await request("PATCH", path, { revision: 3, aliases: "  " });
+  assert.equal("aliases" in (await clear.json()).item, false);
+  assert.deepEqual(metadata(), { pages: 123, tags: ["original"] });
+  await request("PATCH", path, { revision: 4, aliases: "馆主别名" });
+  db.exec("UPDATE items SET visibility='public'");
+  await request("PATCH", path, { revision: 5, aliases: "forbidden" }, 409);
+  assert.deepEqual(metadata(), { aliases: "馆主别名", pages: 123, tags: ["original"] });
+  const visitor = db.prepare("SELECT * FROM public_items").get();
+  assert.ok(visitor);
+  assert.equal("aliases" in visitor, false);
+  assert.equal("extra_metadata" in visitor, false);
+  assert.equal(JSON.stringify(visitor).includes("馆主别名"), false);
+});
+
+test("the private search index adds inscriptions without exposing other metadata or signature notes", async () => {
+  const item = await add({ aliases: "異名" });
+  db.exec(`
+    UPDATE items SET extra_metadata=json_set(extra_metadata,'$.private','hidden');
+    INSERT INTO signatures(id,item_id,signer_name,inscription,story_note)
+      SELECT 'first',id,'作者','春日寄语','私密故事' FROM items;
+    INSERT INTO signatures(id,item_id,signer_name,inscription)
+      SELECT 'second',id,'译者','冬日寄语' FROM items;
+    INSERT INTO signatures(id,item_id,signer_name) SELECT 'third',id,'助理' FROM items;
+  `);
+  const detail = (await (await request("GET", `/items/${item.id}`)).json()).item;
+  assert.equal(detail.aliases, "異名");
+  assert.equal("inscriptions" in detail, false);
+  assert.equal("extra_metadata" in detail, false);
+  assert.deepEqual((await (await request("GET", "/items")).json()).items, [detail]);
+  const [indexed] = (await (await request("GET", "/index")).json()).items;
+  assert.deepEqual(indexed.inscriptions.sort(), ["冬日寄语", "春日寄语"]);
+  assert.deepEqual(indexed, { ...detail, inscriptions: indexed.inscriptions });
+  assert.doesNotMatch(JSON.stringify(indexed), /hidden|私密故事/);
+});
+
+test("only validated alias text is writable, never raw metadata or inscriptions", async () => {
+  const item = await add({ aliases: "名".repeat(500) });
+  assert.equal(item.aliases?.length, 500);
+  for (const body of [
+    { aliases: "x".repeat(501) },
+    { aliases: ["alias"] },
+    { aliases: "bad\0text" },
+    { extra_metadata: '{"aliases":"forged"}' },
+    { metadata: {} },
+    { inscriptions: ["题词"] },
+    { inscription: "题词" },
+  ]) {
+    await request("POST", "/items", { title: "书", ...body }, 400);
+    await request("PATCH", `/items/${item.id}`, { revision: 1, ...body }, 400);
+  }
+  assert.deepEqual((await (await request("GET", "/items")).json()).items, [item]);
+});
+
+test("alias edits cannot overwrite structured import fields or partially update a signer", async () => {
+  const item = await add({ signer_name: "原签名" });
+  const path = `/items/${item.id}`;
+  let revision = item.revision;
+  for (const raw of [
+    '{ "aliases": ["旧译名"], "pages": 300 }',
+    '{"aliases":{"ja":"原名"}}',
+    '{"aliases":null}',
+    '{"aliases":42}',
+    '{"aliases":false}',
+  ]) {
+    db.prepare("UPDATE items SET extra_metadata=?").run(raw);
+    const cleared = await request("PATCH", path, { revision, aliases: " ", notes: "补充" });
+    const updated = (await cleared.json()).item;
+    assert.equal(updated.notes, "补充");
+    assert.equal(updated.aliases, undefined);
+    revision++;
+    for (const signer_name of [undefined, null, "替换签名"]) {
+      const res = await request("PATCH", path, { revision, aliases: "新别名", signer_name }, 409);
+      assert.deepEqual(await res.json(), { error: "metadata_conflict" });
+    }
+    assert.deepEqual((await (await request("GET", path)).json()).item, updated);
+    assert.equal(db.prepare("SELECT extra_metadata FROM items").get()?.extra_metadata, raw);
+  }
+});
