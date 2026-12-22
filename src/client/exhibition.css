@@ -1,0 +1,309 @@
+.study-plate {
+  position: absolute;
+  left: 50%;
+  bottom: 16%;
+  transform: translateX(-50%) rotate(-4deg);
+  width: min(51%, 215px);
+  aspect-ratio: 0.8;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  align-items: center;
+  font:
+    16px Georgia,
+    serif;
+  color: #654629;
+  letter-spacing: 0.18em;
+  background:
+    repeating-linear-gradient(4deg, #8564320a, transparent 1px 3px),
+    linear-gradient(114deg, #e9d2a1, #fff6db, #e7cca1);
+  outline: 4px double #876a41;
+  outline-offset: -13px;
+  box-shadow:
+    0 2px #bb985a,
+    -7px 9px 15px #18090180;
+}
+.study-plate strong {
+  font: 600 24px var(--serif);
+}
+.study-display {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  container-type: size;
+}
+.study-volume {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: pan-y pinch-zoom;
+  bottom: 12%;
+  left: 50%;
+  width: min(66cqw, 57cqh);
+  padding: 0;
+  transform: translateX(-50%) perspective(1000px) rotateY(-10deg) rotateX(-3deg);
+  transform-origin: 50% 100%;
+  transition:
+    transform 0.48s ease,
+    filter 0.4s;
+}
+.study-volume[data-side="0"] {
+  z-index: 2;
+}
+.study-volume[data-side="-1"] {
+  transform: translate(-101%, -3%) scale(0.64) rotate(-5deg);
+}
+.study-volume[data-side="1"] {
+  transform: translate(-10%, -3%) scale(0.62) rotate(5deg);
+}
+.study-volume:not([data-side="0"]) {
+  filter: brightness(0.67) sepia(0.16);
+}
+.study-volume::before {
+  content: "";
+  position: absolute;
+  inset: 96% -10% -6% -48%;
+  background: radial-gradient(ellipse at 62% 48%, #1d0c05 8%, #130806ad 38%, transparent 68%);
+  filter: blur(2px);
+}
+.study-volume::after {
+  content: "";
+  position: absolute;
+  right: -3%;
+  height: 98%;
+  width: 3%;
+  transform: skewY(-23deg);
+  background: repeating-linear-gradient(90deg, #ab8353, #f4dfae 1px, #ddbf8f 2px);
+}
+.study-volume .library-cover,
+.study-feature .library-cover {
+  box-shadow:
+    inset 0 0 0 1px #25150477,
+    inset 0 0 0 8px #0001,
+    inset 0 0 0 9px #e7be7561,
+    0 3px #211209,
+    -9px 7px 20px #16090075;
+  background-image:
+    linear-gradient(
+      90deg,
+      #140a0366,
+      #ffe7ac34 2%,
+      #0005 4.5%,
+      #ffe9ac42 5.8%,
+      transparent 8%,
+      transparent 76%,
+      #ffdf9b26
+    ),
+    repeating-linear-gradient(0deg, #ffedbb14, transparent 1px 2px),
+    repeating-linear-gradient(90deg, #130d091f, transparent 1px 3px);
+}
+.study-volume .library-cover {
+  filter: brightness(calc(0.91 + var(--light-level) * 0.12));
+}
+.study-volume .library-cover > span {
+  font-size: min(6.3cqw, 5.5cqh);
+  outline: 1px solid #95683188;
+  outline-offset: -3px;
+}
+.study-volume .library-cover svg {
+  opacity: 1;
+  filter: drop-shadow(0 1px #210e0477);
+}
+.study-caption {
+  margin: 1.2rem auto 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  text-align: center;
+}
+.study-caption div {
+  width: min(60%, 380px);
+}
+.study-caption small {
+  font:
+    italic 15px Georgia,
+    serif;
+  color: var(--accent);
+  letter-spacing: 0.16em;
+}
+.study-caption h2 {
+  font-size: clamp(20px, 4vw, 26px);
+  margin: 0.2rem 0;
+}
+.study-caption > button {
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  font:
+    26px Georgia,
+    serif;
+}
+.study-shelves {
+  --row: 278px;
+  background:
+    repeating-linear-gradient(
+      178deg,
+      #ffc9830d,
+      transparent 2px,
+      #21080024 3px,
+      transparent 4px 7px
+    ),
+    linear-gradient(
+      #120803d9,
+      transparent 42%,
+      #1006017a 86%,
+      #ac7745 86.4%,
+      #64331c 90%,
+      #d59a59 90.4%,
+      #4c2816 91%,
+      #744024 92%,
+      #40200f 97%,
+      #170c05
+    )
+    0 0 / 100% var(--row),
+    repeating-linear-gradient(90deg, #56331e, #673e25 80px, #321d10 82px, #56331e 84px);
+  box-shadow: inset 0 0 25px 7px #120701b3;
+  border: 7px ridge #764629;
+  border-radius: 5px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  padding: 0 3% 31px;
+  row-gap: 31px;
+  min-height: 247px;
+}
+.study-shelves button {
+  position: relative;
+  padding: 0;
+  flex: none;
+  transition: translate 0.25s;
+}
+.study-feature {
+  width: 167px;
+  height: 220px;
+  margin-top: 27px;
+  margin-inline: 4px;
+}
+.study-feature .library-cover > span {
+  font-size: 15px;
+}
+.study-spine {
+  --fabric: #355750;
+  border-radius: 5px 5px 3px 3px;
+  background:
+    linear-gradient(90deg, #0008, #fff3 12%, transparent 32%, #0002 70%, #0009),
+    repeating-linear-gradient(#ffedbd12, transparent 1px 3px),
+    repeating-linear-gradient(90deg, #130d091f, transparent 1px 2px), var(--fabric);
+  color: #f9d698;
+  box-shadow:
+    inset 0 1px #ffdf9677,
+    inset 0 -3px #170a0466,
+    -3px 2px 6px #10070380;
+}
+.study-spine[data-cloth="1"] {
+  --fabric: #873d28;
+}
+.study-spine[data-cloth="2"] {
+  --fabric: #704324;
+}
+.study-spine[data-cloth="3"] {
+  --fabric: #363f58;
+}
+.study-spine[data-cloth="4"] {
+  --fabric: #673038;
+}
+.study-spine[data-cloth="5"] {
+  --fabric: #495539;
+}
+.study-spine::before,
+.study-spine::after {
+  content: "";
+  position: absolute;
+  inset: 9px 1px auto;
+  height: 4px;
+  border-block: 1px solid #dcb472bd;
+  box-shadow: 0 2px 2px #10060073;
+}
+.study-spine::after {
+  top: auto;
+  bottom: 9px;
+}
+.study-spine span:first-child {
+  writing-mode: vertical-rl;
+  font: 600 17px var(--serif);
+  text-shadow: 0 1px #241205;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-height: calc(100% - 48px);
+}
+.study-spine:has(.library-seal) span:first-child {
+  max-height: calc(100% - 72px);
+  margin-bottom: 24px;
+}
+.study-spine .library-seal {
+  top: auto;
+  bottom: 20px;
+  left: 50%;
+  translate: -50%;
+  padding: 4px;
+  font-size: 12px;
+}
+.study-spine[aria-current="true"] {
+  outline: 2px solid #e4bd7b;
+  outline-offset: -3px;
+}
+.study-shelves button:is(:hover, :focus-visible, :where(.study-spine[aria-current="true"])) {
+  translate: 0 -7px;
+  color: #fff4bd;
+}
+.study-shelves button:focus-visible,
+.study-volume:focus-visible {
+  outline: 2px solid #fff2c8;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .study-volume,
+  .study-shelves button {
+    transition: none;
+  }
+  .study-shelves button:is(:hover, :focus-visible, :where(.study-spine[aria-current="true"])) {
+    translate: none;
+  }
+}
+@media (max-width: 620px) {
+  .study-volume[data-side="1"] {
+    transform: translate(0%, -2%) scale(0.52) rotate(5deg);
+  }
+}
+.study-open {
+  margin: 0.8rem auto 0;
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 4px;
+  padding-inline: 1.6rem;
+}
+.study-open:hover {
+  background: var(--accent);
+  color: var(--paper);
+}
+/* Put the phone's switch on the shade, above the neighbouring volume. */
+@media (max-width: 620px) {
+  .study-scene:has(.study-display) {
+    container-type: inline-size;
+  }
+  .study-scene:has(.study-display) .study-lamp {
+    aspect-ratio: 480 / 200;
+    bottom: calc(19% + min(31.6cqw, 144px));
+  }
+  .study-scene:has(.study-display) .study-lamp img {
+    position: absolute;
+    top: 0;
+  }
+  .study-scene:has(.study-display) .study-lamp::before {
+    inset: 281% -2% -217% -25%;
+  }
+  .study-scene:has(.study-display) .study-lamp::after {
+    inset: 30% 10% 64%;
+  }
+}
