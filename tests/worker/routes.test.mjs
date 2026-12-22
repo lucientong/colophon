@@ -24,11 +24,18 @@ test("built Worker handles protected navigations before SPA fallback", async (t)
     ["/shelf/example", 200],
     ["/api", 404],
     ["/api/missing", 404],
+    ["/api/public", 404],
+    ["/api/public/", 404],
+    ["/api/public/unknown/example", 404],
     ["/api/health", 200],
     ["/admin", 403],
+    ["/admin/", 403],
     ["/admin/scan", 403],
+    ["/admin/items/example/edit", 403],
     ["/api/admin", 403],
+    ["/api/admin/", 403],
     ["/api/admin/session", 403],
+    ["/api/admin/items/example/images", 403],
   ]) {
     const response = await new Promise((resolve, reject) => {
       get(
@@ -46,7 +53,9 @@ test("built Worker handles protected navigations before SPA fallback", async (t)
     } else {
       assert.equal(response.headers["cache-control"], "no-store", path);
       assert.match(response.headers["content-type"], /^application\/json/, path);
-      JSON.parse(body);
+      if (status === 200) assert.deepEqual(JSON.parse(body), { status: "ok" });
+      else
+        assert.deepEqual(JSON.parse(body), { error: status === 403 ? "forbidden" : "not_found" });
     }
   }
 });

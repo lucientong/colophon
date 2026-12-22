@@ -37,7 +37,10 @@ CLOUDFLARE_ACCOUNT_ID="$PREVIEW_ACCOUNT_ID" npx --no-install cf d1 migrations ap
 CLOUDFLARE_ACCOUNT_ID="$PREVIEW_ACCOUNT_ID" npx --no-install cf deploy --mode cf-preview --no-provision --secrets-file "$PREVIEW_SECRETS_FILE"
 ```
 
-`workersDev` 和 `previewUrls` 默认关闭，未配置域名或 DNS。若需临时开放[受控 workers.dev](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)，先在 Access 保护预览主机并仅授权馆主，核对来源与受众后才单独启用该主机。保持版本和预览别名关闭。每次部署后检查入口状态、Access 登录与退出、非馆主拒绝、未知 API、D1 和 R2 绑定。配置可能再次关闭入口，复核前不得重新启用。
+`workersDev` 和 `previewUrls` 默认关闭，未配置域名或 DNS。保持默认地址与预览别名关闭。先用隔离的自有域名核对 [Worker 路由与管理路径保护](access.md#启用前)，验证成功后再启用预览。每次部署后复核 D1、R2 绑定和以下入口。若只能配置整站登录，先保持入口关闭并检查目标域名与 Access 配置。
+
+- 未登录窗口直接打开 `/`，应看到公开书房。请求未定义的 `/api/public/*` 应得到 JSON 404，两者均不应跳转到登录页。
+- 仅 `/admin`、`/api/admin` 及其子路径要求馆主验证。分别检查根路径、尾斜线与多级路径，验证非馆主拒绝、馆主登录与退出。未通过验证的请求在 Access 层可跳转登录或被拒绝，直达应用时应返回 403。
 
 ## 回退
 
