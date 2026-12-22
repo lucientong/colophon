@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { EditionSpread } from "./edition-spread.tsx";
 import {
   filterPublicBooks,
   loadPublicBooks,
@@ -61,13 +62,19 @@ function Detail({
   close: () => void;
   withdrawn: () => void;
 }) {
+  const [page, setPage] = useState<"plate" | "edition">("edition");
   const dialog = useRef<HTMLDialogElement>(null);
   const [book, setBook] = useState<PublicDetail>();
   const [failed, setFailed] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const modal = dialog.current;
+    const trigger = document.activeElement;
     modal?.showModal();
-    return () => modal?.close();
+    return () => {
+      modal?.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected)
+        trigger.focus({ preventScroll: true });
+    };
   }, []);
   useEffect(() => {
     if (failed) return;
@@ -86,45 +93,37 @@ function Detail({
   }, [id, withdrawn, failed]);
 
   return (
-    <dialog className="library-detail" ref={dialog} aria-label="藏书详情" onCancel={close}>
-      <button type="button" className="library-close" onClick={close} aria-label="关闭详情">
-        ×
+    <dialog
+      className="edition-dialog"
+      ref={dialog}
+      aria-label="藏书详情"
+      onCancel={close}
+      onKeyDown={(event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.key === "ArrowLeft") setPage("plate");
+        if (event.key === "ArrowRight") setPage("edition");
+      }}
+    >
+      <button type="button" className="edition-close" onClick={close} aria-label="关闭详情">
+        合上书　×
       </button>
-      {failed ? (
-        <>
-          <p role="alert">暂时无法读取详情。</p>
-          <button type="button" onClick={() => setFailed(false)}>
-            重试
-          </button>
-        </>
-      ) : !book ? (
-        <p role="status">正在读取详情…</p>
-      ) : (
-        <>
-          <Binding title={book.title} />
-          <h2>{book.title}</h2>
-          {book.original_title && <p>{book.original_title}</p>}
-          <dl>
-            {[
-              ["作者", book.creator],
-              ["出版社", book.publisher_or_label],
-              ["年份", book.release_year],
-              ["版本", book.edition_note],
-              ["地区", book.region],
-              ["语言", book.language],
-              ["亲签", book.signatures.map((s) => s.signer_name).join("、")],
-            ].map(
-              ([label, value]) =>
-                value && (
-                  <div key={label}>
-                    <dt>{label}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ),
-            )}
-          </dl>
-        </>
-      )}
+      <EditionSpread
+        page={page}
+        setPage={setPage}
+        book={book}
+        cover={<Binding title={book?.title ?? "藏印"} />}
+      >
+        {failed ? (
+          <>
+            <p role="alert">暂时无法读取详情。</p>
+            <button type="button" onClick={() => setFailed(false)}>
+              重试
+            </button>
+          </>
+        ) : (
+          <p role="status">正在读取详情…</p>
+        )}
+      </EditionSpread>
     </dialog>
   );
 }
