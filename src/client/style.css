@@ -163,3 +163,10 @@ button:hover,
 a:hover {
   color: var(--accent);
 }
+
+.admin button {
+  color: var(--accent);
+  margin: 0.5rem auto 0;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}

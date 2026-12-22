@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { StrictMode, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { Admin } from "./admin.tsx";
 import study from "./study.svg";
 import "./style.css";
 
@@ -109,7 +110,8 @@ const home = createRoute({
   ),
 });
 
-const router = createRouter({ routeTree: rootRoute.addChildren([home]) });
+const admin = createRoute({ getParentRoute: () => rootRoute, path: "/admin", component: Admin });
+const router = createRouter({ routeTree: rootRoute.addChildren([home, admin]) });
 
 declare module "@tanstack/react-router" {
   interface Register {

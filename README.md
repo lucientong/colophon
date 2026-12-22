@@ -2,9 +2,9 @@
 
 个人实体藏品云书房，用于手机查重、版本管理、亲签归档和选择性展示。
 
-M0 已搭建 Vite + React 前端与 Hono 健康检查。当前仅展示公开馆藏空状态，管理入口默认关闭。
+M0 已搭建 Vite + React 前端与 Hono 健康检查。公开馆藏为空时展示书房插画。管理页需通过 Cloudflare Access 验证，未配置时保持关闭。
 
-[协作与提交规范](CONTRIBUTING.md) · [手机预览](docs/previews/empty-mobile.png)
+[协作与提交规范](CONTRIBUTING.md) · [手机预览](docs/previews/empty-mobile.png) · [馆主访问与测试](docs/access.md)
 
 ## 本地运行
 
