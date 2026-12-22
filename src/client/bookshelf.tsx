@@ -512,6 +512,11 @@ export default function Bookshelf({
           onClose={() => select(undefined)}
           onCopy={(book) => select({ mode: "copy", book })}
           onRefresh={refresh}
+          onImages={(book) => {
+            select({ mode: "edit", book });
+            setIndex(undefined);
+            setFailed(false);
+          }}
           onSaved={saved}
         />
       )}

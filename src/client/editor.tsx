@@ -10,6 +10,7 @@ import {
   statusNames,
   visibilityPatch,
 } from "./books.ts";
+import { ImageManager } from "./image-manager.tsx";
 import { MediaFields, readMetadata } from "./media-fields.tsx";
 import { PublishPreview } from "./publish-preview.tsx";
 
@@ -20,6 +21,7 @@ type Props = {
   session: Session;
   onExpire: () => void;
   onClose: () => void;
+  onImages: (book: Book) => void;
   onCopy: (book: Book) => void;
   onRefresh: () => void;
   onSaved: (book: Book | null, visibility?: Book["visibility"]) => void;
@@ -45,11 +47,13 @@ export function BookEditor({
   session,
   onExpire,
   onClose,
+  onImages,
   onCopy,
   onRefresh,
   onSaved,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [photos, setPhotos] = useState(false);
   const [preview, setPreview] = useState(false);
   const [busy, setBusy] = useState(false);
   const receiving = selection.mode === "edit" && selection.receive === true;
@@ -80,7 +84,7 @@ export function BookEditor({
       : selection.mode === "copy"
         ? "复制登记"
         : readOnly
-          ? "公开藏书"
+          ? "公开藏品"
           : "编辑藏品";
 
   useEffect(() => {
@@ -142,7 +146,7 @@ export function BookEditor({
           (error === "signature_conflict" || error === "image_conflict")
         ) {
           setStale(true);
-          setError("该藏品关联了图片或复杂签名档案，暂不能公开。请刷新书架。");
+          setError("该藏品关联了图片或复杂签名档案，暂不能公开。请刷新收藏。");
           return;
         }
         if (!input && (error === "signature_conflict" || error === "image_conflict")) {
@@ -167,13 +171,32 @@ export function BookEditor({
       onSaved(item, visibility);
     } catch {
       setStale(true);
-      setError("未能确认写入结果，请刷新书架核对后再操作。");
+      setError("未能确认写入结果，请刷新收藏核对后再操作。");
     } finally {
       setBusy(false);
     }
   }
 
   function content() {
+    if (photos && current && !readOnly)
+      return (
+        <ImageManager
+          session={session}
+          item={current.id}
+          title={current.title}
+          revision={current.revision}
+          busy={busy}
+          setBusy={setBusy}
+          onExpire={onExpire}
+          onBack={() => setPhotos(false)}
+          stale={stale}
+          setStale={setStale}
+          onRefresh={onRefresh}
+          onChange={({ revision, images }) =>
+            onImages({ ...current, revision, has_images: images.length > 0 })
+          }
+        />
+      );
     if (preview && current) {
       return (
         <PublishPreview
@@ -232,6 +255,15 @@ export function BookEditor({
               {current && `#${current.id.slice(-6)}　`}
               {readOnly ? "已公开，转为私密后可编辑。" : "私密收藏，仅馆主可见。"}
             </p>
+            {current && !readOnly && (
+              <button
+                type="button"
+                disabled={changed || busy || stale}
+                onClick={() => setPhotos(true)}
+              >
+                管理图片
+              </button>
+            )}
             {canPublish && (
               <button
                 type="button"
@@ -246,9 +278,11 @@ export function BookEditor({
             )}
           </div>
           {current && isBook && !readOnly && !canPublish && (
-            <p>关联图片或复杂签名档案的藏书暂不能公开。</p>
+            <p>关联图片或复杂签名档案的藏品暂不能公开。</p>
           )}
-          {canPublish && changed && <p>请先保存修改，再预览公开内容。</p>}
+          {current && !readOnly && changed && (
+            <p>请先保存修改，再管理图片{canPublish && "或预览公开内容"}。</p>
+          )}
           {readOnly && <p>转为私密后，访客将无法再次查看该藏品。</p>}
           {receiving && <p>已选“已入库”，请核对版本后保存。</p>}
           {selection.mode === "copy" && <p>沿用版本信息，签名、位置和款式数量请另填。</p>}
@@ -372,7 +406,7 @@ export function BookEditor({
                   if (canLeave()) onRefresh();
                 }}
               >
-                刷新书架
+                刷新收藏
               </button>
             ) : readOnly && current ? (
               <button
@@ -401,7 +435,10 @@ export function BookEditor({
       aria-labelledby="editor-heading"
       onCancel={(event) => {
         event.preventDefault();
-        if (canLeave()) onClose();
+        if (photos && !busy) {
+          if (stale) onRefresh();
+          else setPhotos(false);
+        } else if (canLeave()) onClose();
       }}
     >
       {content()}
