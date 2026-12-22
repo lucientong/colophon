@@ -1,6 +1,6 @@
 # 馆主访问
 
-[手机预览（虚构会话）](previews/admin-mobile.png)
+[书架（虚构样本）](previews/admin-mobile.png)　[登记新书](previews/editor-mobile.png)
 
 ## 访问边界
 
