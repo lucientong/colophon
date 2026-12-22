@@ -1,0 +1,53 @@
+.autographs .editor-content {
+  overflow-wrap: anywhere;
+}
+.autographs .autograph-entry {
+  display: grid;
+  justify-content: stretch;
+  gap: 0.25rem;
+  text-align: left;
+  width: 100%;
+  padding: 1rem 0.25rem;
+  border-bottom: 1px solid var(--rule);
+  color: var(--soft);
+}
+.autograph-entry strong {
+  color: var(--ink);
+  font: 600 19px var(--serif);
+}
+.autograph-entry q {
+  color: var(--ink);
+  font: 17px / 1.65 var(--serif);
+  white-space: pre-wrap;
+}
+.autograph-entry small {
+  color: var(--accent);
+}
+.autograph-entry:hover strong {
+  color: var(--accent);
+}
+.autographs .autograph-photos label {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  min-height: 44px;
+}
+.autographs .autograph-photos input {
+  width: 19px;
+  min-height: 19px;
+  height: 19px;
+  flex: none;
+  accent-color: var(--ink);
+}
+.autograph-photos img {
+  width: 74px;
+  height: 82px;
+  object-fit: contain;
+  background: var(--surface);
+  padding: 4px;
+  box-shadow: 0 1px 4px #26120233;
+}
+.autographs input[type="date"] {
+  max-width: 100%;
+  appearance: none;
+}

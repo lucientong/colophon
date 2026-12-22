@@ -3,6 +3,7 @@ import { type AccessEnv, accessGuard, adminPage, session } from "./access.ts";
 import { books } from "./books.ts";
 import { images } from "./images.ts";
 import { publicBooks } from "./public-books.ts";
+import { signatures } from "./signatures.ts";
 
 export const app = new Hono<AccessEnv>();
 
@@ -15,6 +16,7 @@ app.use("/admin/*", accessGuard);
 app.use("/api/admin/*", accessGuard);
 app.get("/admin/*", adminPage);
 app.get("/api/admin/session", session);
+app.route("/api/admin", signatures);
 app.route("/api/admin", books);
 app.route("/api/admin", images);
 app.route("/api/public", publicBooks);
