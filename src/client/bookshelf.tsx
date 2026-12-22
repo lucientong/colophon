@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { type Book, type BookStatus, bookStatuses } from "../shared/books.ts";
 import { mediaNames, progress } from "../shared/media.ts";
 import { createBookSearch } from "../shared/search.ts";
@@ -16,13 +16,14 @@ import { readOwnerView, remember } from "./preferences.ts";
 import study from "./study.svg";
 import "./books.css";
 
+const OwnerShowcase = lazy(() => import("./owner-showcase.tsx"));
 const batchSize = 40;
 type Filter = BookStatus | "all";
 type Index = { regions: string[]; tags: string[]; search: ReturnType<typeof createBookSearch> };
 
 type EntryProps = { book: Book; select: (selection: Selection) => void };
 
-function BookSpine({ book, select }: EntryProps) {
+function BookSpine({ book, active, pick }: { book: Book; active: boolean; pick: () => void }) {
   const label = [
     book.title,
     book.creator,
@@ -39,8 +40,9 @@ function BookSpine({ book, select }: EntryProps) {
         className="owner-spine"
         data-shade={book.title.charCodeAt(0) % 4}
         title={label}
-        aria-label={`编辑 · ${label}`}
-        onClick={() => select({ mode: "edit", book })}
+        aria-label={`查看 · ${label}`}
+        aria-current={active}
+        onClick={pick}
       >
         <strong>{book.title}</strong>
         <small>{statusNames[book.status]}</small>
@@ -128,7 +130,8 @@ export default function Bookshelf({
   signOut: () => void;
 }) {
   const [view, setView] = useState(readOwnerView);
-  const Entry = view === "study" ? BookSpine : BookRow;
+  const [active, setActive] = useState<string>();
+  const desk = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState<Index>();
   const [failed, setFailed] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
@@ -253,9 +256,15 @@ export default function Bookshelf({
     const visible = filter === "all" ? books : books.filter((book) => book.status === filter);
     const page = visible.slice(0, remaining);
     remaining -= page.length;
-    return { heading, page, owned: count(books, "owned") };
+    return { heading, page, visible, owned: count(books, "owned") };
   });
 
+  const objects = view === "study" ? (groups?.flatMap((g) => g.visible) ?? []) : [];
+  const chosen = Math.max(
+    0,
+    objects.findIndex((b) => b.id === active),
+  );
+  const focus = objects[chosen];
   return (
     <section className="bookshelf">
       <div className="owner">
@@ -473,6 +482,24 @@ export default function Bookshelf({
           </div>
         ) : (
           <>
+            {focus && (
+              <div ref={desk}>
+                <Suspense fallback={<p>正在布置展桌…</p>}>
+                  <OwnerShowcase
+                    key={`${focus.id}:${focus.revision}`}
+                    book={focus}
+                    position={chosen}
+                    total={objects.length}
+                    session={session}
+                    onExpire={onExpire}
+                    move={(step) =>
+                      setActive(objects[(chosen + step + objects.length) % objects.length]?.id)
+                    }
+                    edit={() => select({ mode: "edit", book: focus })}
+                  />
+                </Suspense>
+              </div>
+            )}
             {groups?.map(({ heading, page, owned }) => {
               return (
                 page.length > 0 && (
@@ -484,9 +511,21 @@ export default function Bookshelf({
                       </h2>
                     )}
                     <ul className={view === "study" ? "owner-rack" : "book-list"}>
-                      {page.map((book) => (
-                        <Entry key={book.id} book={book} select={select} />
-                      ))}
+                      {page.map((book) =>
+                        view === "study" ? (
+                          <BookSpine
+                            key={book.id}
+                            book={book}
+                            active={focus?.id === book.id}
+                            pick={() => {
+                              setActive(book.id);
+                              desk.current?.scrollIntoView({ block: "start" });
+                            }}
+                          />
+                        ) : (
+                          <BookRow key={book.id} book={book} select={select} />
+                        ),
+                      )}
                     </ul>
                   </div>
                 )

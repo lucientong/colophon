@@ -1,0 +1,129 @@
+.title-leaf {
+  color: var(--ink);
+  text-align: center;
+}
+.leaf-tabs,
+.leaf-pager,
+.leaf-byline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+}
+.leaf-tabs {
+  margin-bottom: 1rem;
+}
+.title-leaf .leaf-tabs button,
+.title-leaf .leaf-pager button {
+  font-family: var(--serif);
+  text-decoration: none;
+  letter-spacing: 0.15em;
+  color: var(--soft);
+}
+.title-leaf .leaf-tabs [aria-pressed="true"] {
+  color: var(--accent);
+  background: linear-gradient(currentColor, currentColor) center bottom / 80% 1px no-repeat;
+}
+.title-leaf .leaf-pager button {
+  font:
+    1.55rem Georgia,
+    serif;
+  color: var(--accent);
+}
+.leaf-pager {
+  font:
+    italic 0.9rem Georgia,
+    serif;
+  letter-spacing: 0.1em;
+  color: var(--soft);
+}
+.title-leaf .leaf-mount {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  background: #fffcf3;
+  margin: 1rem auto 1.4rem;
+  padding: 6px;
+  cursor: zoom-in;
+  box-shadow:
+    0 1px 2px #301d1066,
+    1px 5px 12px #301d1029;
+  transform: rotate(-1deg);
+}
+.leaf-mount img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: calc(var(--height) * 0.44);
+  object-fit: contain;
+}
+.leaf-mount::before,
+.leaf-mount::after {
+  position: absolute;
+  content: "";
+  inset: -3px;
+  pointer-events: none;
+  background:
+    linear-gradient(135deg, #87643f, #57391e 49%, transparent 51%) top left / 22px 22px no-repeat,
+    linear-gradient(-45deg, #87643f, #57391e 49%, transparent 51%) bottom right / 22px 22px
+    no-repeat;
+}
+.leaf-mount::after {
+  transform: scaleX(-1);
+}
+.leaf-calligraphy {
+  writing-mode: vertical-rl;
+  margin: 1.5rem auto;
+  font:
+    clamp(16px, 5vw, 22px) / 1.7 "Kaiti SC",
+    "STKaiti",
+    KaiTi,
+    var(--serif);
+  letter-spacing: 0.08em;
+  height: fit-content;
+  max-height: 13.5em;
+  white-space: pre-line;
+  text-align: start;
+}
+.leaf-transcript,
+.title-leaf .leaf-story {
+  margin: 1.2rem 0;
+  white-space: pre-wrap;
+  text-align: left;
+  line-height: 2;
+}
+.leaf-transcript {
+  padding-inline: 0.4em;
+  background: repeating-linear-gradient(
+    transparent 0 calc(2em - 1px),
+    var(--rule) calc(2em - 1px) 2em
+  );
+}
+.leaf-byline {
+  margin-top: 1.35rem;
+  font-size: 1.18rem;
+  letter-spacing: 0.15em;
+}
+.leaf-seal {
+  color: #fff0d5;
+  background: #a83f27;
+  border: 1px solid currentColor;
+  outline: 1px solid #a83f27;
+  border-radius: 2px;
+  font: 600 13px / 1 var(--serif);
+  padding: 3px 2px;
+  letter-spacing: 0.05em;
+  writing-mode: vertical-rl;
+  transform: rotate(4deg);
+}
+.title-leaf .leaf-place {
+  font-size: 0.86rem;
+}
+.title-leaf .leaf-story {
+  border-top: 3px double var(--rule);
+  padding-block-start: 0.85rem;
+  font-family: var(--serif);
+}

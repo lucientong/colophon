@@ -80,7 +80,7 @@
   color: var(--paper);
   border-radius: 5px;
 }
-.book-editor .image-viewer {
+:is(.book-editor, .owner-showcase) .image-viewer {
   padding: 0;
   width: min(96vw, 1100px);
   max-width: none;
