@@ -40,6 +40,10 @@ function indexBook(book: Book) {
       book.language,
       book.release_year?.toString(),
       book.notes,
+      book.shelf_location,
+      ...(book.tags ?? []),
+      ...Object.values(book.metadata ?? {}).filter((v): v is string => typeof v === "string"),
+      ...(book.metadata?.variants ?? []).map((row) => row.name),
       ...(book.inscriptions ?? []),
     ].map((value) => fold(value ?? "")),
   ];
@@ -66,6 +70,7 @@ export function createBookSearch(books: Book[]) {
           row.code !== key &&
           copies.some(
             (copy) =>
+              copy.book.media_type === row.book.media_type &&
               (!copy.creator || !row.creator || copy.creator === row.creator) &&
               row.titles.some((title) => copy.titles.includes(title)),
           ),
@@ -75,7 +80,14 @@ export function createBookSearch(books: Book[]) {
 
     const terms = query.trim().split(/\s+/).map(fold).filter(Boolean);
     const numeric = /^\d+X?$/.test(key);
-    if (numeric && key.length >= 10) return [];
+    if (numeric && key.length >= 10)
+      return rows
+        .filter(({ book }) =>
+          [book.metadata?.jan_code, book.metadata?.discogs_id, book.metadata?.igdb_id].some(
+            (value) => value && code(value) === key,
+          ),
+        )
+        .map((row) => row.book);
     const exact: Book[] = [];
     const partial: Book[] = [];
     const other: Book[] = [];

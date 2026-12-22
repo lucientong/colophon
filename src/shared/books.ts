@@ -1,3 +1,4 @@
+import type { Media, Metadata } from "./media.ts";
 export const bookTextLimits = {
   title: 300,
   creator: 300,
@@ -16,7 +17,7 @@ export const bookTextLimits = {
 export const bookStatuses = ["owned", "preorder", "wishlist"] as const;
 export type BookStatus = (typeof bookStatuses)[number];
 
-export type BookInput = {
+type CoreInput = {
   title: string;
   status?: BookStatus;
   release_year?: number | null;
@@ -24,21 +25,24 @@ export type BookInput = {
   [K in Exclude<keyof typeof bookTextLimits, "title">]?: string | null;
 };
 
-export type Book = Required<Omit<BookInput, "aliases">> & {
-  aliases?: string;
-  inscriptions?: string[];
-  has_images?: boolean;
-  id: string;
-  revision: number;
-  visibility: "private" | "public";
-  media_type: "book";
-  identifier_norm: string | null;
-  identifier_type: string | null;
-  signer_names: string[];
-  signer_editable: boolean;
-  created_at: string;
-  updated_at: string;
-};
+type Extras = { tags?: string[]; metadata?: Metadata };
+export type BookInput = CoreInput & Extras & { media_type?: Media };
+export type Book = Required<Omit<CoreInput, "aliases">> &
+  Extras & {
+    aliases?: string;
+    inscriptions?: string[];
+    has_images?: boolean;
+    id: string;
+    revision: number;
+    visibility: "private" | "public";
+    media_type: Media;
+    identifier_norm: string | null;
+    identifier_type: string | null;
+    signer_names: string[];
+    signer_editable: boolean;
+    created_at: string;
+    updated_at: string;
+  };
 
 // ISBN-10 maps to its 978 counterpart only after the original checksum passes.
 function checkDigit(prefix: string) {

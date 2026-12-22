@@ -159,3 +159,21 @@ test("measure 50 mixed lookups on 5,000 in-memory records", (t) => {
     `Index build ${built.toFixed(1)}ms, 50 queries P95 ${p95?.toFixed(1)}ms (Node, no network or rendering)`,
   );
 });
+
+import { progress } from "../src/shared/media.ts";
+
+test("series retain missing variants in search and count types and copies separately", () => {
+  const variants = [
+    { id: "w", name: "鲸", qty: 2, secret: false },
+    { id: "d", name: "海豚", qty: 0, secret: false },
+    { id: "b", name: "白鲸", qty: 1, secret: true },
+  ];
+  const ocean = book("o", {
+    title: "海洋系列",
+    media_type: "gacha",
+    tags: ["蓝"],
+    metadata: { variants, wave: "二弹" },
+  });
+  assert.equal(progress(variants), "常规 1/2 · 隐藏 1/1 · 合计 3 件");
+  assert.deepEqual(createBookSearch([ocean])("蓝 海豚 二弹"), [ocean]);
+});
