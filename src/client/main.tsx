@@ -9,12 +9,12 @@ import {
 import { StrictMode, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Admin } from "./admin.tsx";
-import { colorScheme, parseTheme, readTheme, remember } from "./preferences.ts";
+import { parseTheme, readTheme, remember } from "./preferences.ts";
 import { PublicLibrary } from "./public-library.tsx";
 import "./style.css";
 
 const initialTheme = readTheme();
-document.documentElement.style.colorScheme = colorScheme(initialTheme);
+document.documentElement.dataset.theme = initialTheme;
 
 function Header() {
   const about = useRef<HTMLDialogElement>(null);
@@ -57,7 +57,7 @@ function Header() {
           value={theme}
           onChange={(event) => {
             const next = parseTheme(event.target.value);
-            document.documentElement.style.colorScheme = colorScheme(next);
+            document.documentElement.dataset.theme = next;
             remember("colophon.theme", next);
             setTheme(next);
           }}

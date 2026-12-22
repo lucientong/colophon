@@ -1,18 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  colorScheme,
-  parseTheme,
-  readOwnerView,
-  readTheme,
-  remember,
-} from "../src/client/preferences.ts";
+import { parseTheme, readOwnerView, readTheme, remember } from "../src/client/preferences.ts";
 
-test("automatic theme offers both schemes to the browser, manual choices force one", () => {
-  for (const value of [null, "system", "auto", "unknown"])
-    assert.equal(colorScheme(parseTheme(value)), "light dark");
-  for (const value of ["day", "light"]) assert.equal(colorScheme(parseTheme(value)), "light");
-  for (const value of ["night", "dark"]) assert.equal(colorScheme(parseTheme(value)), "dark");
+test("legacy manual choices are preserved and unknown themes use automatic mode", () => {
+  for (const value of [null, "system", "auto", "unknown"]) assert.equal(parseTheme(value), "auto");
+  for (const value of ["day", "light"]) assert.equal(parseTheme(value), "light");
+  for (const value of ["night", "dark"]) assert.equal(parseTheme(value), "dark");
 });
 
 test("owner view is independent of visitor preferences and defaults to catalog", (t) => {

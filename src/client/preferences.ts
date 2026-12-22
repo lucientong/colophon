@@ -35,7 +35,3 @@ export function parseTheme(value: string | null): Theme {
 export function readTheme() {
   return parseTheme(read("colophon.theme"));
 }
-
-export function colorScheme(theme: Theme) {
-  return theme === "auto" ? "light dark" : theme;
-}
