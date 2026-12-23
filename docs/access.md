@@ -47,6 +47,14 @@
 
 绑定仅在部署环境配置。预览和生产分别使用自己的来源、受众和密钥。仓库、前端构建、日志和截图中不要包含真实配置、令牌或馆藏。
 
+## 馆主登录与邮件验证码
+
+书房的 Access 应用保留原登录方式，同时提供[邮件一次性验证码（OTP）](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/)。两种方式共用同一条馆主规则，按完整邮箱地址精确匹配 `OWNER_EMAIL`。不要放行整个邮箱域或所有使用 OTP 的用户。
+
+若在 Wi-Fi 下使用原登录方式时回调失败，重新打开 [馆主入口](https://colophon.dkbirdo.com/admin)，在 Access 登录页选邮件验证码，输入同一馆主邮箱，再填入邮件中的验证码。请勿转发验证码或记录登录回调地址。
+
+停用备用登录时，仅在书房 Access 应用的登录方式中取消 OTP，保留原登录方式、馆主规则和受众。不要删除团队级 OTP 或调整其他应用。用无痕窗口确认原方式仍可登录、非馆主仍被拒绝。
+
 ## 会话与写入
 
 - 服务端按 [Access 文档](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) 校验应用令牌、馆主身份和访问来源。身份验证失败统一返回 403，密钥服务不可用时也拒绝访问。获准的管理页缺少可用静态入口时返回 503，未知管理 API 返回 JSON 404。

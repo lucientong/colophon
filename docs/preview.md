@@ -1,6 +1,6 @@
 # 预览环境
 
-本项目用 [Cloudflare CLI 和 Vite 插件](https://developers.cloudflare.com/cf/projects/) 将 Hono 与静态站点打成同一份 Worker 构建产物。常规 `npm run dev` 和 `npm run build` 只使用本地前端流程。静态构建使用显式 `web` 模式。请勿直接运行裸 `cf build`、`cf deploy` 或复用旧产物。以下命令只针对本地和预览环境，不包含生产配置及自动发布流程。
+本项目用 [Cloudflare CLI 和 Vite 插件](https://developers.cloudflare.com/cf/projects/) 将 Hono 与静态站点打成同一份 Worker 构建产物。常规 `npm run dev` 和 `npm run build` 只使用本地前端流程。静态构建使用显式 `web` 模式。请勿直接运行裸 `cf build`、`cf deploy` 或复用旧产物。以下命令只针对本地和预览环境，不包含生产配置。
 
 ## 本地验收
 
@@ -20,7 +20,17 @@ npm run cf:dev
 - `test:worker` 先构建 `cf-local`，再以 Vite 预览启动本地 Worker，模拟浏览器直接导航。普通前台路径返回 SPA，健康检查返回 200，未知 API 返回 JSON 404，管理页面和接口在无身份时返回 403。
 - `cf:dev` 启动本机开发服务，DB 和 PHOTOS 都使用本地模拟。ASSETS 绑定仅含前端构建资源。API 和管理页路径优先交给 Worker 校验，避免静态回退越权。
 
+## 自动部署隔离预览
+
+[Deploy preview](../.github/workflows/preview.yml) 仅允许受保护的 `master` 推送和在该分支手动触发。若推送只改动根目录 Markdown、`docs/` 或独立评测脚本 `scripts/source-benchmark.mjs`，则跳过发布。先复用 Application checks，成功后在独立运行器串行发布。PR 只做检查。
+
+- 在 GitHub Environment `colophon-preview` 限定只允许 `master` 分支部署，禁止标签和 PR 引用。只在该环境配置三个 secret，即 `CLOUDFLARE_ACCOUNT_ID`、`PREVIEW_D1_ID` 和 `CLOUDFLARE_API_TOKEN`。令牌仅在上传步骤注入，限定预览账号与发布所需权限，不授予 Access、DNS 或账户管理权限。
+- 构建将账号映射为 `PREVIEW_ACCOUNT_ID`，指定 `PREVIEW_KEEP_SECRETS=1`。这要求既有 Worker 已配置五个密钥，禁止同时传入密钥文件或入口开关。检查产物后执行项目锁定版本的 `cf deploy --prebuilt --no-provision`，以提交 SHA 记录版本。GitHub 无需保存馆主资料和 Access 配置，不上传构建归档，不重建自定义域名，不执行远端迁移。
+- 发布前复查远端 `master`。若排队期间有新提交，旧任务会失败。确认新任务已成功，若后续仅改文档或需要重试，在 Actions 中选择 **Deploy preview → Run workflow → master**。迁移拦截、验收与回退见[发布手册](release-runbook.md)。
+
 ## 手动部署隔离预览
+
+仅在初始化、轮换密钥或应急时使用。先暂停 Deploy preview 并确认没有在途发布，完成后核对分支和线上版本再恢复自动发布。
 
 [藏印书房](https://colophon.dkbirdo.com) 的自定义域名由 Cloudflare 控制台管理，指向既有 Worker `colophon-preview`。部署前核对目标账号、域名和[管理路径保护](access.md#启用前)。沿用原 D1 与私有 R2 桶，切换域名无需迁移数据、创建资源或开放桶地址。
 
@@ -29,7 +39,7 @@ npm run cf:dev
 将 `ADMIN_ORIGIN` 设为 `https://colophon.dkbirdo.com`，保留原 Access 应用、策略和受众。构建与部署使用同一终端，先清除旧的入口开关，防止重新启用 `workers.dev`。
 
 ```sh
-unset PREVIEW_ENABLE_WORKERS_DEV
+unset PREVIEW_ENABLE_WORKERS_DEV PREVIEW_KEEP_SECRETS
 npm run cf:preview
 ```
 

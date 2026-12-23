@@ -20,6 +20,13 @@ function preview() {
     throw new Error("Invalid PREVIEW_D1_ID");
   }
 
+  if (process.env.PREVIEW_KEEP_SECRETS === "1") {
+    if (process.env.PREVIEW_SECRETS_FILE || process.env.PREVIEW_ENABLE_WORKERS_DEV) {
+      throw new Error("Cannot change secrets or workers.dev while retaining preview secrets");
+    }
+    return { accountId, id, name: "colophon-preview", workersDev: false };
+  }
+
   // Validate only. Supply the same external file to cf --secrets-file at deploy time.
   const workersDev = process.env.PREVIEW_ENABLE_WORKERS_DEV === "1";
   const workersDevOrigin =
