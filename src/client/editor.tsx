@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { type Book, type BookInput, bookStatuses, bookTextLimits } from "../shared/books.ts";
 import { type Media, mediaNames } from "../shared/media.ts";
+import { barcode, indexBarcodes, type PendingScan } from "./barcodes.ts";
 import {
   canPublishBook,
   copyBook,
+  indexBooks,
   parseTags,
   requestBooks,
   type Session,
@@ -12,11 +14,15 @@ import {
 } from "./books.ts";
 import { GrantEditor } from "./grant-editor.tsx";
 import { ImageManager } from "./image-manager.tsx";
+import { Lookup } from "./lookup.tsx";
 import { MediaFields, readMetadata } from "./media-fields.tsx";
 import { PublishPreview } from "./publish-preview.tsx";
 import { SignatureEditor } from "./signature-editor.tsx";
 
-export type Selection = { mode: "new" } | { mode: "edit" | "copy"; book: Book; receive?: boolean };
+export type Selection =
+  | { mode: "new"; scan?: PendingScan }
+  | { mode: "copy"; book: Book; scan?: PendingScan }
+  | { mode: "edit"; book: Book; receive?: boolean };
 
 type Props = {
   selection: Selection;
@@ -67,8 +73,10 @@ export function BookEditor({
   const current = selection.mode === "edit" ? selection.book : undefined;
   const readOnly = current?.visibility === "public";
   const canPublish = current && canPublishBook(current);
+  const scan = selection.mode === "edit" ? undefined : selection.scan;
   const initial: BookInput =
     selection.mode === "copy" ? copyBook(selection.book) : (current ?? { title: "" });
+  if (scan) initial.identifier_value = scan.value;
   const [media, setMedia] = useState<Media>(initial.media_type ?? "book");
   const [collectionStatus, setCollectionStatus] = useState(
     receiving ? "owned" : (initial.status ?? "owned"),
@@ -135,15 +143,46 @@ export function BookEditor({
     setError("");
     setBusy(true);
     try {
+      if (scan && input && "title" in input) {
+        if (barcode(input.identifier_value)?.key !== scan.key) {
+          setError("条码与扫描结果不一致，请核对或返回重新扫码。");
+          return;
+        }
+        try {
+          const latest = await requestBooks(session);
+          if (latest.status === 401 || latest.status === 403) return onExpire();
+          if (!latest.ok) throw new Error();
+          const copies = indexBarcodes(indexBooks((await latest.json()).items)).get(scan.key);
+          if (session.signal.aborted) return;
+          const warning = copies?.length
+            ? `已有 ${copies.length} 件同码藏品，确认再收一件`
+            : "确认登记";
+          if (
+            !window.confirm(
+              `${warning}《${input.title}》？\n${mediaNames[media]} · ${scan.value} · 私密`,
+            )
+          )
+            return;
+        } catch {
+          setError("暂时无法核对最新馆藏，尚未保存，请稍后重试。");
+          return;
+        }
+      }
       const response = await requestBooks(session, {
         method: !input ? "DELETE" : current ? "PATCH" : "POST",
         id: current?.id,
+        scanId: scan?.scanId,
         body: current ? { ...input, revision: current.revision } : (input ?? {}),
       });
       if (session.signal.aborted) return;
       if (response.status === 401 || response.status === 403) return onExpire();
       if (response.status === 404 || response.status === 409) {
         const { error } = await response.json();
+        if (scan && error === "scan_replayed") {
+          setStale(true);
+          setError("上次扫码已登记，未重复保存。请刷新收藏，核对已有藏品。");
+          return;
+        }
         if (error === "metadata_conflict") {
           setError("旧档案含其他格式的资料，已保留原值。请核对别名或媒介字段。");
           return;
@@ -354,6 +393,16 @@ export function BookEditor({
           </div>
           {current && !readOnly && changed && <p>请先保存修改，再管理图片、签名档案或转为公开。</p>}
           {readOnly && <p>转为私密后，访客将无法再次查看该藏品。</p>}
+          {scan && <p>扫码 · {scan.value}，请核对媒介和版本后保存。</p>}
+          {scan?.kind.startsWith("ISBN") && isBook && (
+            <Lookup
+              isbn={scan.key}
+              session={session}
+              onExpire={onExpire}
+              changed={() => setChanged(true)}
+              disabled={busy || stale}
+            />
+          )}
           {receiving && <p>已选“已入库”，请核对版本后保存。</p>}
           {selection.mode === "copy" && (
             <p>
