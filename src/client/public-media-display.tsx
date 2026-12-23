@@ -101,7 +101,7 @@ function details(book: DisplayItem) {
         m.size,
         m.rpm && (/rpm/i.test(m.rpm) ? m.rpm : `${m.rpm} RPM`),
         m.color,
-        m.has_obi === undefined ? "" : m.has_obi ? "有侧标" : "无侧标",
+        m.has_obi && "有侧标",
       ];
     case "game":
       return [m.platform, m.format];
@@ -118,7 +118,7 @@ export function MediaDisplay({ book, imageUrl, extra }: Props & { extra?: string
   const line = [...details(book), extra].filter(Boolean).join(" · ");
   return (
     <div className="media-display">
-      <StudyScene>
+      <StudyScene lampEnabled={book.media_type !== "vinyl"}>
         <div className="collector-stage">
           <DisplayObject key={book.id} book={book} imageUrl={imageUrl} />
         </div>

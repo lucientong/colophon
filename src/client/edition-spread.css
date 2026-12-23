@@ -17,6 +17,7 @@ html:has(.edition-dialog[open]) {
   overflow: hidden;
   text-align: center;
 }
+.library-detail::backdrop,
 .edition-dialog::backdrop {
   background: radial-gradient(ellipse at center, #31261ec2, #0d1816f5);
   backdrop-filter: blur(5px);
@@ -110,6 +111,7 @@ html:has(.edition-dialog[open]) {
   object-fit: contain;
 }
 .edition-paper {
+  cursor: auto;
   overflow: auto;
   overscroll-behavior: contain;
   border-left: none;
@@ -225,9 +227,16 @@ html:has(.edition-dialog[open]) {
     gap: 2rem;
     color: var(--focus);
   }
+  .edition-switch button {
+    border: 1px solid #f5e6c08c;
+    border-radius: 6px;
+    padding-inline: 0.75rem;
+    background: #132a25;
+    color: var(--focus);
+  }
   .edition-switch [aria-pressed="true"] {
-    text-decoration: underline;
-    text-underline-offset: 6px;
+    color: #132a25;
+    background: var(--focus);
   }
 }
 @media (prefers-reduced-motion: no-preference) {

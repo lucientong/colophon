@@ -56,7 +56,12 @@ function BookRow({ book, select }: EntryProps) {
   return (
     <li>
       <button type="button" className="book-entry" onClick={() => select({ mode: "edit", book })}>
-        <span className="binding" aria-hidden="true" data-shade={book.title.charCodeAt(0) % 4}>
+        <span
+          className="binding"
+          data-media={book.media_type}
+          aria-hidden="true"
+          data-shade={book.title.charCodeAt(0) % 4}
+        >
           {Array.from(book.title).slice(0, 4).join("")}
         </span>
         <span className="book-info">
@@ -427,7 +432,6 @@ export default function Bookshelf({
         </div>
         <button
           type="button"
-          className="batch-publish"
           disabled={!editable.length}
           onClick={() => setBatch({ books: editable, visibility: "public" })}
         >

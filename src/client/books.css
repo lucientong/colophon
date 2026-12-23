@@ -265,7 +265,8 @@ main:has(.bookshelf) {
   width: 100%;
   padding: 1.3rem 0;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: var(--cover-width) minmax(0, 1fr) auto;
+  --cover-width: 58px;
   text-align: left;
   gap: 1.15rem;
 }
@@ -278,7 +279,7 @@ main:has(.bookshelf) {
   background:
     linear-gradient(90deg, #0002 3%, transparent 6% 9%, #0002 10%, #fff2 12%, transparent 15%),
     #346056;
-  width: 58px;
+  width: var(--cover-width);
   height: 79px;
   border-radius: 2px 4px 4px 2px;
   box-shadow:
@@ -293,6 +294,56 @@ main:has(.bookshelf) {
   position: absolute;
   inset: 5px 4px 5px 8px;
   border: 1px solid #fce3af70;
+}
+.binding:not([data-media="book"]) {
+  box-sizing: border-box;
+  background-image: linear-gradient(135deg, #fff2, transparent 60%, #190b061a);
+  justify-self: center;
+}
+.binding[data-media="vinyl"],
+.binding[data-media="gacha"] {
+  height: auto;
+  aspect-ratio: 1;
+  writing-mode: horizontal-tb;
+  letter-spacing: 0;
+  font-size: 10px;
+}
+.binding[data-media="vinyl"] {
+  isolation: isolate;
+  border-radius: 50%;
+  background: repeating-radial-gradient(#131617 0 2px, #353b3c 3px);
+  text-shadow: 0 1px 2px #000;
+}
+.binding[data-media="vinyl"]::before {
+  inset: 28%;
+  border-radius: 50%;
+  background: #ab492f;
+  z-index: -1;
+}
+.binding[data-media="gacha"] {
+  border-radius: 12%;
+  border: 3px double #ecd1a8;
+}
+.binding[data-media="gacha"]::before,
+.binding[data-media="game"]::before {
+  display: none;
+}
+.binding[data-media="game"] {
+  width: 86%;
+  border: 2px solid #2c414e;
+  border-top-width: 10px;
+  border-radius: 5px;
+}
+.binding[data-media="figure"] {
+  border: 4px ridge #ac8759;
+}
+.binding[data-media="other"] {
+  border: 4px solid #f2e6ce;
+  border-bottom-width: 10px;
+  transform: rotate(-4deg);
+}
+.binding:is([data-media="figure"], [data-media="other"])::before {
+  inset: 3px;
 }
 .book-info > span:empty {
   display: none;
@@ -458,6 +509,7 @@ main:has(.bookshelf) {
     justify-content: space-between;
   }
   .book-entry {
+    --cover-width: 48px;
     gap: 0.7rem;
     padding-block: 0.85rem;
   }
@@ -468,7 +520,6 @@ main:has(.bookshelf) {
     font-size: 18px;
   }
   .binding {
-    width: 48px;
     height: 70px;
   }
   .book-editor {
@@ -554,23 +605,51 @@ main:has(.bookshelf) {
   background: var(--surface);
   border: 1px solid var(--rule);
   border-radius: 6px;
-  min-height: 42px;
+  min-height: 44px;
   min-width: 0;
-  padding-inline: 0.45rem;
+  appearance: none;
+  padding-inline: 0.7rem 1.6rem;
+  font: inherit;
   font-size: 14px;
+  cursor: pointer;
+  text-overflow: ellipsis;
+  background-image:
+    linear-gradient(45deg, transparent 48%, currentColor 52% 66%, transparent 70%),
+    linear-gradient(-45deg, transparent 48%, currentColor 52% 66%, transparent 70%);
+  background-position:
+    right 15px center,
+    right 10px center;
+  background-size: 5px 6px;
+  background-repeat: no-repeat;
+}
+.media-filters select:where(:has(option:checked:not([value=""]))) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.media-filters select:focus-visible,
+.batch-bar button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 .batch-bar {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.35rem;
+  margin-block: 0.6rem;
   align-items: center;
 }
 .bookshelf .batch-bar button {
-  color: var(--accent);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
   font-size: 14px;
-  padding-inline: 0.35rem;
+  padding-inline: clamp(0.35rem, 1.5vw, 1rem);
   white-space: nowrap;
+}
+.bookshelf .batch-bar button:where(:enabled:hover) {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 .book-editor .media-check {
   display: flex;
@@ -619,25 +698,16 @@ main:has(.bookshelf) {
   font-weight: bold;
 }
 @media (max-width: 420px) {
-  .media-filters select {
-    font-size: 13px;
-    padding-inline: 0.15rem;
-  }
   .variant {
     gap: 0.28rem;
   }
 }
-@media (max-width: 360px) {
+@media (max-width: 480px) {
   .media-filters {
     grid-template-columns: 1fr 1fr;
   }
 }
 
-.bookshelf .batch-publish {
-  border: 1px solid currentColor;
-  border-radius: 6px;
-  font-weight: 600;
-}
 .batch-selection {
   display: flex;
   gap: 1rem;
