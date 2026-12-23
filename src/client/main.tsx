@@ -16,6 +16,8 @@ import "./style.css";
 const initialTheme = readTheme();
 document.documentElement.dataset.theme = initialTheme;
 
+const themeLabels = { auto: "自动", light: "日间", dark: "夜间" };
+
 function Header() {
   const about = useRef<HTMLDialogElement>(null);
   const [theme, setTheme] = useState(initialTheme);
@@ -52,6 +54,7 @@ function Header() {
             </>
           )}
         </svg>
+        <span aria-hidden="true">{themeLabels[theme]}</span>
         <select
           aria-label="主题"
           value={theme}
@@ -62,9 +65,11 @@ function Header() {
             setTheme(next);
           }}
         >
-          <option value="auto">自动</option>
-          <option value="light">日间</option>
-          <option value="dark">夜间</option>
+          {Object.entries(themeLabels).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
         </select>
       </label>
       <dialog aria-labelledby="about-title" ref={about}>

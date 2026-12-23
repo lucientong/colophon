@@ -310,9 +310,9 @@ export function PublicLibrary() {
             autoComplete="off"
             aria-label={mixed ? "搜索公开馆藏" : "搜索公开藏书"}
             placeholder={
-              available.includes("model_kit") && (!media || media === "model_kit")
+              media === "model_kit"
                 ? "名称、机体、等级"
-                : mixed
+                : mixed && media !== "book"
                   ? "名称、创作者、平台、角色"
                   : "书名、作者、出版社"
             }

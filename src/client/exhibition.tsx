@@ -3,6 +3,7 @@ import { mediaNames } from "../shared/media.ts";
 import { adjacentBook, swipeStep } from "./exhibition-state.ts";
 import type { PublicBook } from "./public-books.ts";
 import { PublicCover } from "./public-cover.tsx";
+import { clothShades } from "./shelf-layout.ts";
 import { StudyScene } from "./study-scene.tsx";
 import "./exhibition.css";
 
@@ -45,6 +46,7 @@ export function Desk({ books, current, pick, open }: Props) {
   if (!book) return <StudyScene>{null}</StudyScene>;
   const mixed = books.some((b) => b.media_type && b.media_type !== "book");
   const count = books.length;
+  const shades = clothShades(books);
   function adjacent(step: number) {
     return adjacentBook(books, current, step);
   }
@@ -103,7 +105,7 @@ export function Desk({ books, current, pick, open }: Props) {
                   }
                 }}
               >
-                <PublicCover book={item} />
+                <PublicCover book={item} shade={shades[books.indexOf(item)]} />
                 {item.has_signed && <span className="library-seal">亲签</span>}
               </button>
             );

@@ -53,6 +53,13 @@ export function kitProgressInput(fields: FormData) {
   };
 }
 
+export function copyStatus(book: Book) {
+  const status = statusNames[book.status];
+  if (book.media_type !== "model_kit" || book.status !== "owned") return status;
+  const progress = book.metadata?.build_status;
+  return `${status} · ${progress ? kitStatuses[progress] : "进度未登记"}`;
+}
+
 export function matchesKitProgress(book: Book, progress: string) {
   if (!progress) return true;
   if (book.media_type !== "model_kit" || book.status !== "owned") return false;

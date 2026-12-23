@@ -18,7 +18,15 @@ type DisplayItem = Pick<
 >;
 type Props = { book: DisplayItem; imageUrl?: string };
 
-export function Artwork({ book, imageUrl }: Props) {
+function PrintTitle({ title }: { title: string }) {
+  return (
+    <strong className="print-title" data-spaced={/\s/.test(title)}>
+      {title}
+    </strong>
+  );
+}
+
+function Artwork({ book, imageUrl }: Props) {
   const [failed, setFailed] = useState<string>();
   if (imageUrl?.startsWith("blob:") && failed !== imageUrl)
     return (
@@ -57,7 +65,7 @@ export function Artwork({ book, imageUrl }: Props) {
           <circle cx="132" cy="30" r="5" />
           <circle cx="172" cy="30" r="5" />
         </svg>
-        <strong>{book.title}</strong>
+        <PrintTitle title={book.title} />
       </span>
     );
   return (
@@ -65,13 +73,13 @@ export function Artwork({ book, imageUrl }: Props) {
       <span>
         {mediaNames[book.media_type]}　/　{book.release_year ?? "藏印"}
       </span>
-      <strong>{book.title}</strong>
+      <PrintTitle title={book.title} />
       <small>{book.creator || book.publisher_or_label || "COLOPHON"}</small>
     </span>
   );
 }
 
-export function KitCase({ book, imageUrl }: Props) {
+function KitCase({ book, imageUrl }: Props) {
   const { grade, scale } = book.metadata ?? {};
   return (
     <span className="kit-case" aria-hidden="true">
@@ -85,9 +93,27 @@ export function KitCase({ book, imageUrl }: Props) {
   );
 }
 
+function recordColor(color = "") {
+  switch (color.trim().toLowerCase()) {
+    case "透明钴蓝":
+    case "钴蓝":
+    case "蓝":
+    case "蓝色":
+    case "blue":
+    case "transparent cobalt blue":
+      return "cobalt";
+    case "红":
+    case "红色":
+    case "red":
+      return "red";
+    default:
+      return "black";
+  }
+}
+
 function RecordSleeve({ book, imageUrl }: Props) {
   const [open, setOpen] = useState(false);
-  const { has_obi, rpm } = book.metadata ?? {};
+  const { color, rpm } = book.metadata ?? {};
   return (
     <button
       type="button"
@@ -96,45 +122,50 @@ function RecordSleeve({ book, imageUrl }: Props) {
       onClick={() => setOpen(!open)}
     >
       <span className="record-jacket" aria-hidden="true">
-        <span className="record-disc">
+        <span className="record-disc" data-color={recordColor(color)}>
           <span>{rpm || "藏印"}</span>
         </span>
-        <span className="record-front">
-          <Artwork book={book} imageUrl={imageUrl} />
-          {has_obi && (
-            <span className="record-obi">
-              {book.publisher_or_label || book.creator || book.title}
-            </span>
-          )}
-        </span>
+        <MediaShell book={book} imageUrl={imageUrl} detail />
       </span>
       <span className="record-action">{open ? "收回唱片" : "抽出唱片"}</span>
     </button>
   );
 }
 
-function platformStyle(platform: string) {
-  if (/switch|nintendo|任天堂|wii|^3?ds/i.test(platform)) return "red";
-  if (/playstation|^ps|索尼/i.test(platform)) return "blue";
-  if (/xbox|微软/i.test(platform)) return "green";
+function platformStyle(platform = "") {
+  const name = platform.normalize("NFKC").trim();
+  if (/switch|^ns(?:[ 2]|$)/i.test(name)) return "switch";
+  if (/^(?:ps\s*(?:p|v)|playstation\s*(?:vita|portable))/i.test(name)) return "retro";
+  if (/playstation|^ps|索尼/i.test(name)) return "playstation";
+  if (/xbox|微软/i.test(name)) return "xbox";
+  if (
+    /retro|复古|红白机|街机|arcade|game ?boy|任天堂|nintendo|sega|世嘉|^(s?fc|s?nes|gb[ac]?|n64|md|3?ds|wii)\b/i.test(
+      name,
+    )
+  )
+    return "retro";
   return "neutral";
 }
 
-function DisplayObject(props: Props) {
-  const { book } = props;
-  if (book.media_type === "model_kit") return <KitCase {...props} />;
-  if (book.media_type === "vinyl") return <RecordSleeve {...props} />;
-  const platform = book.metadata?.platform;
+export function MediaShell({ book, imageUrl, detail }: Props & { detail?: boolean }) {
+  if (book.media_type === "model_kit") return <KitCase book={book} imageUrl={imageUrl} />;
+  const { platform, has_obi } = book.metadata ?? {};
+  const game = book.media_type === "game";
+  const vinyl = book.media_type === "vinyl";
   return (
-    <div
-      className="collector-frame"
+    <span
+      className={`media-shell ${detail ? "collector-frame" : "public-frame"}${vinyl ? " record-front" : ""}`}
       data-medium={book.media_type}
-      data-platform={platformStyle(platform ?? "")}
+      data-platform={game ? platformStyle(platform) : undefined}
       aria-hidden="true"
     >
-      {book.media_type === "game" && <span className="case-band">{platform || "游戏"}</span>}
-      <Artwork {...props} />
-    </div>
+      {game && <span className="case-band">{platform || "游戏"}</span>}
+      <Artwork book={book} imageUrl={imageUrl} />
+      {book.media_type === "figure" && <span className="figure-plinth" />}
+      {vinyl && has_obi === true && (
+        <span className="record-obi">{book.publisher_or_label || book.creator || book.title}</span>
+      )}
+    </span>
   );
 }
 
@@ -165,9 +196,13 @@ export function MediaDisplay({ book, imageUrl, extra }: Props & { extra?: string
   const line = [...details(book), extra].filter(Boolean).join(" · ");
   return (
     <div className="media-display">
-      <StudyScene lampEnabled={book.media_type !== "vinyl"}>
+      <StudyScene lampEnabled={false}>
         <div className="collector-stage">
-          <DisplayObject key={book.id} book={book} imageUrl={imageUrl} />
+          {book.media_type === "vinyl" ? (
+            <RecordSleeve key={book.id} book={book} imageUrl={imageUrl} />
+          ) : (
+            <MediaShell key={book.id} book={book} imageUrl={imageUrl} detail />
+          )}
         </div>
       </StudyScene>
       <div className="object-caption">

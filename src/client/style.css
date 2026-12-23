@@ -77,24 +77,29 @@ main a {
   position: relative;
   display: flex;
   align-items: center;
-}
-.theme svg {
-  pointer-events: none;
   flex: none;
-}
-.theme select {
-  appearance: none;
   min-height: 44px;
-  background: transparent;
-  border: none;
-  padding: 0;
-  margin: 0 0 0 5px;
-  width: 2.2em;
-  text-align: center;
-  color: inherit;
-  font: inherit;
+  gap: 5px;
+  white-space: nowrap;
   font-size: 14px;
+}
+.theme:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.theme:hover {
+  color: var(--accent);
+}
+/* The label owns the layout. The native picker covers both the icon and the text. */
+.theme select {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  opacity: 0;
   cursor: pointer;
+  margin: 0;
+  font-size: 16px;
 }
 main {
   display: grid;

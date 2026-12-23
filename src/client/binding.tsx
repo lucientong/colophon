@@ -1,9 +1,9 @@
 // Decorative bindings use only the public title, never a private cover image.
-export function Binding({ title }: { title: string }) {
+export function Binding({ title, shade }: { title: string; shade?: number }) {
   const variant = Array.from(title).reduce((sum, char) => sum + char.charCodeAt(0), 0);
   return (
-    <span className="library-cover" data-cloth={variant % 5} aria-hidden="true">
-      <span>{Array.from(title).slice(0, 7).join("")}</span>
+    <span className="library-cover" data-cloth={shade ?? variant % 5} aria-hidden="true">
+      <span data-long={Array.from(title).length > 8}>{title}</span>
       <svg
         aria-hidden="true"
         viewBox="0 0 160 134"
