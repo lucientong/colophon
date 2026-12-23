@@ -117,11 +117,25 @@ export async function imageForm(
   caption: string,
   replace?: string,
 ) {
+  const form = await photoForm(file, revision, type === "cover" ? "cover" : "detail");
+  form.set("image_type", type);
+  if (caption.trim()) form.set("caption", caption.trim());
+  if (replace) form.set("replace_id", replace);
+  return form;
+}
+
+export async function photoForm(
+  file: File,
+  revision: string | number,
+  kind: "cover" | "detail" | "shelf",
+) {
   try {
     const bitmap = await createImageBitmap(file);
     try {
       const full =
-        type === "cover" ? await encode(bitmap, 1000, 0.82) : await encode(bitmap, 2000, 0.85);
+        kind === "detail"
+          ? await encode(bitmap, 2000, 0.85)
+          : await encode(bitmap, kind === "cover" ? 1000 : 1600, 0.82);
       const thumb = await encode(bitmap, 360, 0.75);
       if (full.size > 4194304 || thumb.size > 524288)
         throw new ImageError("压缩后图片仍过大，请裁剪后重试。");
@@ -129,9 +143,6 @@ export async function imageForm(
       form.set("full", full, "full.webp");
       form.set("thumb", thumb, "thumb.webp");
       form.set("revision", String(revision));
-      form.set("image_type", type);
-      if (caption.trim()) form.set("caption", caption.trim());
-      if (replace) form.set("replace_id", replace);
       return form;
     } finally {
       bitmap.close();

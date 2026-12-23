@@ -4,6 +4,8 @@ import { books } from "./books.ts";
 import { images } from "./images.ts";
 import { lookup } from "./lookup.ts";
 import { publicBooks } from "./public-books.ts";
+import { shelfPhotos } from "./shelf-photos.ts";
+import { shelves } from "./shelves.ts";
 import { signatures } from "./signatures.ts";
 
 export const app = new Hono<AccessEnv>();
@@ -19,6 +21,8 @@ app.get("/admin/*", adminPage);
 app.get("/api/admin/session", session);
 app.route("/api/admin", signatures);
 app.route("/api/admin", books);
+app.route("/api/admin", shelves);
+app.route("/api/admin", shelfPhotos);
 app.route("/api/admin", images);
 app.route("/api/admin", lookup);
 app.route("/api/public", publicBooks);

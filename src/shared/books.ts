@@ -32,6 +32,9 @@ export type Book = Required<Omit<CoreInput, "aliases">> &
     aliases?: string;
     inscriptions?: string[];
     has_images?: boolean;
+    shelf_slot_id?: string | null;
+    shelf_slot_code?: string | null;
+    shelf_slot_name?: string | null;
     id: string;
     revision: number;
     visibility: "private" | "public";

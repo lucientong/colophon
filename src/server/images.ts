@@ -14,7 +14,7 @@ type Bucket = {
     cursor?: string;
   }>;
 };
-type Env = BookEnv["Bindings"] & { PHOTOS: Bucket };
+export type Env = BookEnv["Bindings"] & { PHOTOS: Bucket };
 type Pair = { r2_key: string; thumb_r2_key: string };
 type Item = { revision: number; visibility: string };
 export const images = new Hono<{ Bindings: Env }>();
@@ -84,9 +84,13 @@ async function reclaim(env: Env, key: string) {
   await env.PHOTOS.delete(key);
   return true;
 }
-async function discard(env: Env, pair: Pair) {
+export async function discard(
+  env: Env,
+  pair: { r2_key: string | null; thumb_r2_key: string | null },
+) {
   // Cleanup failures do not change commit status. Retry via the paginated sweep.
-  for (const key of [pair.r2_key, pair.thumb_r2_key]) await reclaim(env, key).catch(() => false);
+  for (const key of [pair.r2_key, pair.thumb_r2_key])
+    if (key) await reclaim(env, key).catch(() => false);
 }
 images.post("/images/cleanup", async (c) => {
   const page = await c.env.PHOTOS.list({ prefix, limit: 20, cursor: c.req.query("cursor") });
@@ -97,6 +101,11 @@ images.post("/images/cleanup", async (c) => {
   }
   return c.json({ deleted, cursor: page.truncated ? page.cursor : null });
 });
+
+export function newImageKeys() {
+  const base = prefix + crypto.randomUUID();
+  return { r2_key: `${base}/full.webp`, thumb_r2_key: `${base}/thumb.webp` };
+}
 
 async function parseUpload(c: Context) {
   if (!/^multipart\/form-data;/i.test(c.req.header("Content-Type") ?? "")) return;
@@ -151,8 +160,7 @@ async function write(
   if (upload && (old ? old.image_type !== upload.type : rows.length))
     return c.json({ error: "image_conflict" }, 409);
 
-  const base = prefix + crypto.randomUUID();
-  const next = { r2_key: `${base}/full.webp`, thumb_r2_key: `${base}/thumb.webp` };
+  const next = newImageKeys();
   const guard = "EXISTS (SELECT 1 FROM items WHERE id=? AND revision=? AND visibility='private')";
   const args = [id, revision];
   let change: ReturnType<typeof db.prepare>;

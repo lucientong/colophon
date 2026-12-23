@@ -73,6 +73,8 @@ export async function smoke(html: string, request = fetch, retryMs = 5000) {
     "/api/admin",
     "/api/admin/",
     "/api/admin/session",
+    "/api/admin/shelves",
+    "/api/admin/shelves/example/photo?size=thumb",
     "/api/admin/scan/lookup",
   ]) {
     await check(path, denied);

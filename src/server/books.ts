@@ -141,10 +141,11 @@ function select(index = false) {
   (SELECT json_group_array(t.name) FROM tags t JOIN item_tags it ON it.tag_id=t.id WHERE it.item_id=i.id ORDER BY t.name) AS tag_names,
   i.creator, i.publisher_or_label, i.region, i.language, i.release_year, i.edition_note,
   i.identifier_value, i.identifier_norm, i.identifier_type, i.notes, i.shelf_location,
+  i.shelf_slot_id, slot.code AS shelf_slot_code, slot.name AS shelf_slot_name,
   i.status, i.created_at, i.updated_at, ${hasImages} AS has_images,
   (i.visibility='private' AND ${editable}) AS signer_editable,
   (SELECT json_group_array(s.signer_name) FROM signatures s WHERE s.item_id=i.id) AS names
-  FROM items i`;
+  FROM items i LEFT JOIN shelf_slots slot ON slot.id=i.shelf_slot_id`;
 }
 
 function detail(db: Store, id: string) {

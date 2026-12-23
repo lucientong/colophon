@@ -42,6 +42,8 @@ function indexBook(book: Book) {
       book.release_year?.toString(),
       book.notes,
       book.shelf_location,
+      book.shelf_slot_code,
+      book.shelf_slot_name,
       ...(book.tags ?? []),
       ...Object.values(book.metadata ?? {}).filter((v): v is string => typeof v === "string"),
       book.metadata?.build_status ? kitStatuses[book.metadata.build_status] : "",
@@ -89,9 +91,13 @@ export function createBookSearch(books: Book[]) {
     if (numeric && key.length >= 10)
       return rows
         .filter(({ book }) =>
-          [book.metadata?.jan_code, book.metadata?.discogs_id, book.metadata?.igdb_id].some(
-            (value) => value && code(value) === key,
-          ),
+          [
+            book.metadata?.jan_code,
+            book.metadata?.discogs_id,
+            book.metadata?.igdb_id,
+            book.shelf_slot_code,
+            book.shelf_slot_name,
+          ].some((value) => value && code(value) === key),
         )
         .map((row) => row.book);
     const exact: Book[] = [];
