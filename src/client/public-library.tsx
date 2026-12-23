@@ -3,6 +3,7 @@ import { type Media, mediaNames } from "../shared/media.ts";
 import { EditionSpread } from "./edition-spread.tsx";
 import { BookWall, Desk, EmptyStudy } from "./exhibition.tsx";
 import { exhibitionState } from "./exhibition-state.ts";
+import { PublicAlbum } from "./public-album.tsx";
 import {
   filterPublicBooks,
   loadPublicBooks,
@@ -21,10 +22,12 @@ function Detail({
   item,
   close,
   withdrawn,
+  photoWithdrawn,
 }: {
   item: PublicBook;
   close: () => void;
   withdrawn: () => void;
+  photoWithdrawn: () => void;
 }) {
   const { id } = item;
   const [showCover, setShowCover] = useState(false);
@@ -89,7 +92,7 @@ function Detail({
       >
         {media === "book" && imageUrl && (
           <button type="button" onClick={() => setShowCover(!showCover)}>
-            {showCover ? "查看版本" : "查看封面"}
+            {showCover ? "返回书页" : "查看封面"}
           </button>
         )}
         <button type="button" onClick={close} aria-label="关闭详情">
@@ -105,32 +108,39 @@ function Detail({
             onError={() => setShowCover(false)}
           />
         </div>
-      ) : media === "book" ? (
-        <EditionSpread
+      ) : book ? (
+        <PublicAlbum
+          book={book}
           page={page}
           setPage={setPage}
-          book={book}
-          cover={<BookCover title={book?.title ?? "藏印"} imageUrl={imageUrl} />}
+          withdrawn={photoWithdrawn}
+          cover={<BookCover title={book.title} imageUrl={imageUrl} />}
         >
+          {media !== "book" && (
+            <>
+              <MediaDisplay book={{ ...book, media_type: media }} imageUrl={imageUrl} />
+              {book.original_title && <p>{book.original_title}</p>}
+              <p>
+                {[
+                  book.creator,
+                  book.publisher_or_label,
+                  book.release_year,
+                  ...(media === "other" ? [] : [book.region, book.edition_note]),
+                  book.language,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+              {book.has_signed && (
+                <p>亲签　{book.signatures.map((s) => s.signer_name).join("、")}</p>
+              )}
+            </>
+          )}
+        </PublicAlbum>
+      ) : media === "book" ? (
+        <EditionSpread page={page} setPage={setPage} cover={<BookCover title="藏印" />}>
           {loading}
         </EditionSpread>
-      ) : book ? (
-        <>
-          <MediaDisplay book={{ ...book, media_type: media }} imageUrl={imageUrl} />
-          {book.original_title && <p>{book.original_title}</p>}
-          <p>
-            {[
-              book.creator,
-              book.publisher_or_label,
-              book.release_year,
-              ...(media === "other" ? [] : [book.region, book.edition_note]),
-              book.language,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-          {book.has_signed && <p>亲签　{book.signatures.map((s) => s.signer_name).join("、")}</p>}
-        </>
       ) : (
         loading
       )}
@@ -201,6 +211,7 @@ export function PublicLibrary() {
         if (!signal.aborted) setFailed(true);
       });
   }, []);
+  const photoWithdrawn = useCallback(() => refresh("这张照片已不再公开。"), [refresh]);
   const withdrawn = useCallback(() => refresh("这件藏品已不再公开。"), [refresh]);
 
   useEffect(() => {
@@ -429,7 +440,12 @@ export function PublicLibrary() {
         </button>
       )}
       {selected && (
-        <Detail item={selected} close={() => setSelected(undefined)} withdrawn={withdrawn} />
+        <Detail
+          photoWithdrawn={photoWithdrawn}
+          item={selected}
+          close={() => setSelected(undefined)}
+          withdrawn={withdrawn}
+        />
       )}
     </section>
   );

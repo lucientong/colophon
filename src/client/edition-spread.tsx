@@ -34,8 +34,10 @@ export function EditionSpread({
   children,
   page,
   setPage,
+  navigation,
   pageLabel = "版本页",
 }: {
+  navigation?: ReactNode;
   pageLabel?: string;
   book?: PublicDetail;
   cover: ReactNode;
@@ -63,7 +65,10 @@ export function EditionSpread({
       <div className="edition-volume">
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: The scrollable page must be keyboard accessible in Safari. */}
         <article className="edition-paper" tabIndex={0} aria-label={pageLabel}>
-          <div>{book ? <Version book={book} /> : children}</div>
+          <div>
+            {navigation}
+            {book ? <Version book={book} /> : children}
+          </div>
         </article>
         <div className="edition-lid">
           {cover}

@@ -1,0 +1,40 @@
+.grant-editor {
+  overflow-wrap: anywhere;
+}
+.grant-editor h3 {
+  font: 600 17px var(--serif);
+  margin: 1.4rem 0 0.35rem;
+  color: var(--accent);
+}
+.grant-entry {
+  border-top: 1px solid var(--rule);
+  padding-block: 0.6rem;
+}
+.grant-entry dl {
+  margin: 0;
+}
+.grant-entry dl div {
+  display: grid;
+  grid-template-columns: 5.5em minmax(0, 1fr);
+  margin-block: 0.35rem;
+  font-size: 14px;
+}
+.grant-entry dt {
+  color: var(--soft);
+}
+.grant-entry dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.grant-editor .grant-entry img {
+  display: block;
+  max-width: 100%;
+  max-height: 48dvh;
+  margin: 0.4rem auto;
+}
+.grant-editor input[type="checkbox"] {
+  flex: none;
+}
+.grant-editor .book-actions {
+  flex-wrap: wrap;
+}

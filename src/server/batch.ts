@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import { bookTextLimits } from "../shared/books.ts";
 import { record, validTags } from "../shared/media.ts";
 import type { BookEnv } from "./books.ts";
+import { clearConsent } from "./grants.ts";
 
 type Store = BookEnv["Bindings"]["DB"];
 export function replaceTags(
@@ -104,7 +105,7 @@ export async function editBatch(c: Context<BookEnv>) {
   batch.push(
     db
       .prepare(
-        `UPDATE items SET ${field ? `${field}=?,` : ""}revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id IN (${targets})`,
+        `UPDATE items SET ${visibility ? `${clearConsent},` : ""}${field ? `${field}=?,` : ""}revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id IN (${targets})`,
       )
       .bind(...(field ? [value] : []), ...params),
   );
