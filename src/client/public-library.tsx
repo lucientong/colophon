@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Media, mediaNames } from "../shared/media.ts";
 import { EditionSpread } from "./edition-spread.tsx";
-import { BookWall, Desk, EmptyStudy } from "./exhibition.tsx";
+import { Desk, EmptyStudy } from "./exhibition.tsx";
 import { exhibitionState } from "./exhibition-state.ts";
 import { PublicAlbum } from "./public-album.tsx";
 import {
@@ -12,11 +12,10 @@ import {
   type PublicDetail,
   publicMedia,
 } from "./public-books.ts";
-import { BookCover, PublicCover, usePublicImage } from "./public-cover.tsx";
+import { BookCover, usePublicImage } from "./public-cover.tsx";
 import { MediaDisplay } from "./public-media-display.tsx";
+import { ShelfWindow } from "./shelf-window.tsx";
 import "./public-library.css";
-
-const batch = 24;
 
 function Detail({
   item,
@@ -41,8 +40,13 @@ function Detail({
     modal?.showModal();
     return () => {
       modal?.close();
-      if (trigger instanceof HTMLElement && trigger.isConnected)
+      if (trigger instanceof HTMLElement && trigger.isConnected) {
         trigger.focus({ preventScroll: true });
+        // A rotation while reading may have moved the trigger to another shelf.
+        const rect = trigger.getBoundingClientRect();
+        if (rect.bottom <= 0 || rect.top >= window.innerHeight)
+          trigger.scrollIntoView({ block: "nearest" });
+      }
     };
   }, []);
   useEffect(() => {
@@ -189,7 +193,6 @@ export function PublicLibrary() {
   const [requestedMedia, setMedia] = useState<Media>();
   const [query, setQuery] = useState("");
   const [signed, setSigned] = useState(false);
-  const [limit, setLimit] = useState(batch);
   const input = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback((message = "") => {
@@ -242,13 +245,11 @@ export function PublicLibrary() {
 
   function changeQuery(value: string) {
     setQuery(value);
-    setLimit(batch);
     setActive(undefined);
     setNotice("");
   }
 
-  const visible = matches?.slice(0, limit) ?? [];
-  const { scene, current } = exhibitionState(books?.length ?? 0, visible, active);
+  const { scene, current } = exhibitionState(books?.length ?? 0, matches ?? [], active);
   if (!books || !matches || scene === "empty") {
     return (
       <section className="library library-empty">
@@ -275,7 +276,7 @@ export function PublicLibrary() {
 
   const mixed = available.some((key) => key !== "book");
   const unit = mixed ? "件" : "本";
-  const View = scene === "wall" ? BookWall : Desk;
+
   return (
     <section className="library">
       <div className="library-heading">
@@ -344,7 +345,6 @@ export function PublicLibrary() {
           onClick={() => {
             setSigned(!signed);
             setNotice("");
-            setLimit(batch);
             setActive(undefined);
           }}
         >
@@ -399,46 +399,20 @@ export function PublicLibrary() {
               : "没有匹配的公开藏书")}
       </div>
       <div className="library-results" ref={result}>
-        {catalog ? (
-          <ul>
-            {visible.map((book, index) => (
-              <li key={book.id}>
-                <button
-                  type="button"
-                  aria-haspopup="dialog"
-                  aria-current={current === index}
-                  onClick={(event) => {
-                    event.currentTarget.focus({ preventScroll: true });
-                    open(book.id);
-                  }}
-                >
-                  <PublicCover book={book} />
-                  {book.has_signed && <span className="library-seal">亲签</span>}
-                  <strong>{book.title}</strong>
-                  <span className="library-byline">
-                    {[
-                      mixed && mediaNames[book.media_type ?? "book"],
-                      book.media_type === "model_kit"
-                        ? [book.metadata?.grade, book.metadata?.scale].filter(Boolean).join(" ")
-                        : book.creator,
-                      book.edition_note || book.release_year,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+        {catalog || scene === "wall" ? (
+          <ShelfWindow
+            key={String(catalog)}
+            books={matches}
+            current={current}
+            catalog={catalog}
+            mixed={mixed}
+            dialog={!!selected}
+            open={open}
+          />
         ) : (
-          <View books={visible} current={current} open={open} pick={setActive} />
+          <Desk books={matches} current={current} open={open} pick={setActive} />
         )}
       </div>
-      {matches.length > limit && (
-        <button type="button" className="library-more" onClick={() => setLimit(limit + batch)}>
-          查看更多
-        </button>
-      )}
       {selected && (
         <Detail
           photoWithdrawn={photoWithdrawn}

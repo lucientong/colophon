@@ -26,7 +26,7 @@ export function EmptyStudy() {
   );
 }
 
-function label(book: PublicBook) {
+export function label(book: PublicBook) {
   return [
     book.media_type && book.media_type !== "book" && mediaNames[book.media_type],
     book.title,
@@ -143,54 +143,5 @@ export function Desk({ books, current, pick, open }: Props) {
         )}
       </div>
     </>
-  );
-}
-
-export function BookWall({ books, current, open }: Props) {
-  const mixed = books.some((book) => (book.media_type ?? "book") !== "book");
-  return (
-    <div className="study-shelves" data-mixed={mixed}>
-      {books.map((book, i) => {
-        // Keep the face-out slot fixed so selecting a spine never reflows the rows.
-        const featured = mixed || i === 0 || !!book.cover_id;
-        const seed = Array.from(book.title).reduce(
-          (value, char) => (value * 31 + char.charCodeAt(0)) >>> 0,
-          0,
-        );
-        return (
-          <button
-            type="button"
-            key={book.id}
-            aria-haspopup="dialog"
-            className={featured ? "study-feature" : "study-spine"}
-            aria-current={i === current}
-            title={label(book)}
-            aria-label={label(book)}
-            data-cloth={seed % 6}
-            style={
-              featured
-                ? undefined
-                : {
-                    height: 180 + (seed % 47),
-                    marginTop: 67 - (seed % 47),
-                    width: 45 + (seed % 16),
-                  }
-            }
-            onClick={(e) => {
-              e.currentTarget.focus({ preventScroll: true });
-              open(book.id);
-            }}
-          >
-            {featured ? <PublicCover book={book} /> : <span>{book.title}</span>}
-            {book.cover_id && book.media_type && book.media_type !== "book" && (
-              <span className="study-object-label">
-                {mediaNames[book.media_type]} · {book.title}
-              </span>
-            )}
-            {book.has_signed && <span className="library-seal">亲签</span>}
-          </button>
-        );
-      })}
-    </div>
   );
 }
