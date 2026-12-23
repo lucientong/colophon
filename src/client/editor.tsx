@@ -68,6 +68,9 @@ export function BookEditor({
   const initial: BookInput =
     selection.mode === "copy" ? copyBook(selection.book) : (current ?? { title: "" });
   const [media, setMedia] = useState<Media>(initial.media_type ?? "book");
+  const [collectionStatus, setCollectionStatus] = useState(
+    receiving ? "owned" : (initial.status ?? "owned"),
+  );
   const [rows, setRows] = useState(initial.metadata?.variants ?? []);
   const isBook = media === "book";
   const caption = {
@@ -76,7 +79,7 @@ export function BookEditor({
       title: media === "gacha" ? "系列名称" : "名称",
       creator: media === "vinyl" ? "艺人" : media === "game" ? "开发商" : "创作者",
       publisher_or_label: media === "vinyl" ? "厂牌" : "发行方",
-      identifier_value: "条形码 / 编号",
+      identifier_value: media === "model_kit" ? "JAN 码" : "条形码 / 编号",
       edition_note: "版本说明",
     }),
   };
@@ -255,6 +258,16 @@ export function BookEditor({
           if (Object.keys(metadata).length) input.metadata = metadata;
           if (value("tags") !== (current?.tags ?? []).join("，"))
             input.tags = parseTags(value("tags"));
+          if (
+            media === "model_kit" &&
+            status !== "owned" &&
+            (initial.metadata?.build_status ||
+              initial.metadata?.techniques?.length ||
+              value("build_status") ||
+              fields.has("techniques")) &&
+            !window.confirm("保存后将清除这盒模型的拼装进度与制作工艺，是否继续？")
+          )
+            return;
           void write(input);
         }}
       >
@@ -312,7 +325,16 @@ export function BookEditor({
           {current && !readOnly && changed && <p>请先保存修改，再管理图片、签名档案或转为公开。</p>}
           {readOnly && <p>转为私密后，访客将无法再次查看该藏品。</p>}
           {receiving && <p>已选“已入库”，请核对版本后保存。</p>}
-          {selection.mode === "copy" && <p>沿用版本信息，签名、位置和款式数量请另填。</p>}
+          {selection.mode === "copy" && (
+            <p>
+              {media === "model_kit"
+                ? "已沿用模型规格和 JAN 码，新盒的进度与工艺请另填。"
+                : "沿用版本信息，签名、位置和款式数量请另填。"}
+            </p>
+          )}
+          {media === "model_kit" && selection.mode === "new" && (
+            <p>每盒单独登记。同款多盒可在保存后使用“复制登记”。</p>
+          )}
           <fieldset disabled={busy || readOnly}>
             <label>
               媒介
@@ -329,22 +351,14 @@ export function BookEditor({
               </select>
             </label>
             {field("title")}
-            <MediaFields
-              media={media}
-              initial={initial.metadata}
-              rows={rows}
-              update={(next) => {
-                setRows(next);
-                setChanged(true);
-              }}
-            />
             <div className="book-pair">
               {field("creator")}
               <label>
                 收藏状态
                 <select
                   name="status"
-                  defaultValue={receiving ? "owned" : (initial.status ?? "owned")}
+                  value={collectionStatus}
+                  onChange={(event) => setCollectionStatus(event.target.value as Book["status"])}
                 >
                   {bookStatuses.map((value) => (
                     <option key={value} value={value}>
@@ -354,6 +368,16 @@ export function BookEditor({
                 </select>
               </label>
             </div>
+            <MediaFields
+              media={media}
+              initial={initial.metadata}
+              owned={collectionStatus === "owned"}
+              rows={rows}
+              update={(next) => {
+                setRows(next);
+                setChanged(true);
+              }}
+            />
             {field("identifier_value")}
             <label>
               标签

@@ -1,12 +1,13 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { type Book, type BookStatus, bookStatuses } from "../shared/books.ts";
-import { mediaNames, progress } from "../shared/media.ts";
+import { isKitBacklog, kitStatuses, kitTechniques, mediaNames, progress } from "../shared/media.ts";
 import { createBookSearch } from "../shared/search.ts";
 import { BatchEditor } from "./batch-editor.tsx";
 import {
   createShelfNotice,
   groupMatches,
   indexBooks,
+  matchesKitProgress,
   requestBooks,
   type Session,
   statusNames,
@@ -62,10 +63,37 @@ function BookRow({ book, select }: EntryProps) {
           aria-hidden="true"
           data-shade={book.title.charCodeAt(0) % 4}
         >
-          {Array.from(book.title).slice(0, 4).join("")}
+          {book.media_type === "model_kit"
+            ? book.metadata?.grade || "KIT"
+            : Array.from(book.title).slice(0, 4).join("")}
         </span>
         <span className="book-info">
           <strong>{book.title}</strong>
+          {book.media_type === "model_kit" && (
+            <>
+              <span>
+                {[
+                  book.metadata?.series,
+                  book.metadata?.subject,
+                  book.metadata?.manufacturer,
+                  book.metadata?.grade,
+                  book.metadata?.scale,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+              {book.status === "owned" && (
+                <span className="collection-progress">
+                  {[
+                    book.metadata?.build_status
+                      ? kitStatuses[book.metadata.build_status]
+                      : "进度未登记",
+                    ...(book.metadata?.techniques ?? []).map((key) => kitTechniques[key]),
+                  ].join(" · ")}
+                </span>
+              )}
+            </>
+          )}
           {book.metadata?.variants && (
             <>
               <span className="collection-progress">{progress(book.metadata.variants)}</span>
@@ -142,6 +170,7 @@ export default function Bookshelf({
   const [offline, setOffline] = useState(!navigator.onLine);
   const [batch, setBatch] = useState<{ books: Book[]; visibility?: Book["visibility"] }>();
   const [media, setMedia] = useState("");
+  const [kitFilter, setKitFilter] = useState("");
   const [region, setRegion] = useState("");
   const [signed, setSigned] = useState("");
   const [tag, setTag] = useState("");
@@ -200,6 +229,7 @@ export default function Bookshelf({
 
   function refresh() {
     setMedia("");
+    setKitFilter("");
     setSigned("");
     setRegion("");
     setTag("");
@@ -234,7 +264,7 @@ export default function Bookshelf({
   const matches = useMemo(() => {
     if (!index) return;
     try {
-      const results = index
+      const scoped = index
         .search(query)
         .filter(
           (book) =>
@@ -243,11 +273,15 @@ export default function Bookshelf({
             (!tag || book.tags?.includes(tag)) &&
             (!signed || (signed === "yes") === book.signer_names.length > 0),
         );
-      return { results, groups: groupMatches(results, query) };
+      const results = kitFilter
+        ? scoped.filter((book) => matchesKitProgress(book, kitFilter))
+        : scoped;
+      const backlog = media === "model_kit" ? scoped.filter(isKitBacklog).length : 0;
+      return { results, groups: groupMatches(results, query), backlog };
     } catch {
       return;
     }
-  }, [index, query, media, region, tag, signed]);
+  }, [index, query, media, region, tag, signed, kitFilter]);
   const results = matches?.results;
   const filtered = results?.filter((book) => filter === "all" || filter === book.status) ?? [];
   const editable = filtered.filter((book) => book.visibility === "private");
@@ -337,7 +371,11 @@ export default function Bookshelf({
           autoComplete="off"
           spellCheck={false}
           aria-label="查找藏品"
-          placeholder="查重 · ISBN、名称、款式、签名人"
+          placeholder={
+            media === "model_kit"
+              ? "查重 · JAN 码、名称、机体或等级"
+              : "查重 · ISBN、名称、款式、签名人"
+          }
           value={query}
           onChange={(event) => changeQuery(event.target.value)}
         />
@@ -361,6 +399,7 @@ export default function Bookshelf({
             value={media}
             onChange={(e) => {
               setMedia(e.target.value);
+              setKitFilter("");
               changeFilter(filter);
             }}
           >
@@ -409,6 +448,28 @@ export default function Bookshelf({
               <option key={v}>{v}</option>
             ))}
           </select>
+          {media === "model_kit" && matches && (
+            <div className="kit-filters">
+              <select
+                aria-label="筛选拼装进度"
+                value={kitFilter}
+                onChange={(event) => {
+                  setKitFilter(event.target.value);
+                  changeFilter("all");
+                }}
+              >
+                <option value="">全部进度</option>
+                <option value="backlog">仅看堆积</option>
+                {Object.entries(kitStatuses).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+                <option value="unset">进度未登记</option>
+              </select>
+              <span>堆积 {matches.backlog} 盒</span>
+            </div>
+          )}
         </div>
       )}
       {results && (

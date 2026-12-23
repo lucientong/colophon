@@ -108,6 +108,13 @@ function fold(text: string) {
   return text.normalize("NFKC").toLowerCase().trim();
 }
 
+export function publicMedia(books: PublicBook[]) {
+  const available = new Set(books.map((book) => book.media_type ?? "book"));
+  return Object.keys(mediaNames)
+    .filter(isMedia)
+    .filter((key) => available.has(key));
+}
+
 export function filterPublicBooks(
   books: PublicBook[],
   query: string,
@@ -119,13 +126,13 @@ export function filterPublicBooks(
     if (media && (book.media_type ?? "book") !== media) return false;
     if (signed && !book.has_signed) return false;
     if (!terms[0]) return true;
+    const metadata = publicMetadata(book.media_type ?? "book", book.metadata);
     const content = fold(
       [
         mediaNames[book.media_type ?? "book"],
-        ...Object.values(publicMetadata(book.media_type ?? "book", book.metadata)).filter(
-          (value) => typeof value === "string",
-        ),
-        book.metadata?.has_obi === undefined ? "" : book.metadata.has_obi ? "有侧标" : "无侧标",
+        ...Object.values(metadata).filter((value) => typeof value === "string"),
+        book.media_type === "model_kit" ? [metadata.grade, metadata.scale].join("") : "",
+        metadata.has_obi === undefined ? "" : metadata.has_obi ? "有侧标" : "无侧标",
         book.title,
         book.original_title,
         book.creator,

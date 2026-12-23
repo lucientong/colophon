@@ -1,4 +1,13 @@
-import { isMedia, metadataFor, validTags } from "../shared/media.ts";
+import {
+  isKitBacklog,
+  isMedia,
+  type KitStatus,
+  type KitTechnique,
+  kitStatuses,
+  kitTechniques,
+  metadataFor,
+  validTags,
+} from "../shared/media.ts";
 import { publicMetadata } from "../shared/public-media.ts";
 export function parseTags(value: string) {
   return Array.from(
@@ -31,6 +40,27 @@ export function createShelfNotice(show: (text: string) => void) {
   return { announce, cancel };
 }
 
+export function kitProgressInput(fields: FormData) {
+  const owned = fields.get("status") === "owned";
+  const selected = fields.getAll("techniques");
+  const statuses = Object.keys(kitStatuses) as KitStatus[];
+  const techniques = Object.keys(kitTechniques) as KitTechnique[];
+  return {
+    build_status: owned
+      ? (statuses.find((status) => status === fields.get("build_status")) ?? null)
+      : null,
+    techniques: owned ? techniques.filter((key) => selected.includes(key)) : [],
+  };
+}
+
+export function matchesKitProgress(book: Book, progress: string) {
+  if (!progress) return true;
+  if (book.media_type !== "model_kit" || book.status !== "owned") return false;
+  if (progress === "backlog") return isKitBacklog(book);
+  if (progress === "unset") return !book.metadata?.build_status;
+  return book.metadata?.build_status === progress;
+}
+
 export function copyBook(book: Book): BookInput {
   const {
     title,
@@ -44,6 +74,14 @@ export function copyBook(book: Book): BookInput {
     edition_note,
     release_year,
   } = book;
+  const metadata = book.metadata && { ...book.metadata };
+  if (metadata?.variants) {
+    metadata.variants = metadata.variants.map((row) => ({ ...row, qty: 0 }));
+  }
+  if (book.media_type === "model_kit" && metadata) {
+    delete metadata.build_status;
+    delete metadata.techniques;
+  }
   return {
     title,
     creator,
@@ -57,14 +95,7 @@ export function copyBook(book: Book): BookInput {
     release_year,
     status: "owned",
     ...(book.media_type !== "book" && { media_type: book.media_type }),
-    ...(book.metadata && {
-      metadata: {
-        ...book.metadata,
-        ...(book.metadata.variants && {
-          variants: book.metadata.variants.map((row) => ({ ...row, qty: 0 })),
-        }),
-      },
-    }),
+    ...(metadata && Object.keys(metadata).length > 0 && { metadata }),
   };
 }
 
@@ -135,7 +166,10 @@ export function groupMatches(books: Book[], query: string) {
   if (!books[0] || !matchesCode(books[0], query)) return [{ heading: "", books }];
   const next = books.findIndex((book) => !matchesCode(book, query));
   return [
-    { heading: "同码藏书", books: next < 0 ? books : books.slice(0, next) },
+    {
+      heading: books[0].media_type === "model_kit" ? "同码模型" : "同码藏书",
+      books: next < 0 ? books : books.slice(0, next),
+    },
     { heading: "其他版本", books: next < 0 ? [] : books.slice(next) },
   ];
 }

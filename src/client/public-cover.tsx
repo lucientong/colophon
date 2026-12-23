@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Binding } from "./binding.tsx";
 import { loadPublicCover, type PublicBook } from "./public-books.ts";
-import { Artwork } from "./public-media-display.tsx";
+import { Artwork, KitCase } from "./public-media-display.tsx";
 
 export function usePublicImage(id?: string | null, target?: React.RefObject<HTMLElement | null>) {
   const [image, setImage] = useState<{ id: string; url: string }>();
@@ -62,6 +62,8 @@ export function PublicCover({ book }: { book: PublicBook }) {
     <span ref={target} className="public-art" data-media={media} aria-hidden="true">
       {media === "book" ? (
         <BookCover title={book.title} imageUrl={imageUrl} />
+      ) : media === "model_kit" ? (
+        <KitCase book={{ ...book, media_type: media }} imageUrl={imageUrl} />
       ) : (
         <span className="public-frame">
           <Artwork book={{ ...book, media_type: media }} imageUrl={imageUrl} />

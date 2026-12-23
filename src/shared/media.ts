@@ -1,8 +1,37 @@
+import type { Book } from "./books.ts";
+
+export const kitStatuses = {
+  sealed: "未拆盒",
+  opened: "已开盒未开工",
+  in_progress: "制作中",
+  completed: "已完工",
+} as const;
+
+export const kitTechniques = {
+  panel_lining: "渗线",
+  decals: "水贴",
+  matte: "消光",
+  painting: "涂装",
+  modification: "改造",
+} as const;
+
+export type KitStatus = keyof typeof kitStatuses;
+export type KitTechnique = keyof typeof kitTechniques;
+
+export function isKitBacklog(book: Pick<Book, "media_type" | "status" | "metadata">) {
+  return (
+    book.media_type === "model_kit" &&
+    book.status === "owned" &&
+    (book.metadata?.build_status === "sealed" || book.metadata?.build_status === "opened")
+  );
+}
+
 export const mediaNames = {
   book: "书籍",
   vinyl: "黑胶",
   game: "游戏",
   figure: "手办",
+  model_kit: "拼装模型",
   gacha: "盲盒",
   other: "其他",
 };
@@ -21,6 +50,13 @@ export const textFields = {
     box_status: "盒况",
     jan_code: "JAN 码",
   },
+  model_kit: {
+    series: "系列",
+    subject: "机体或原型",
+    manufacturer: "厂商",
+    grade: "等级",
+    scale: "比例",
+  },
   gacha: { ip: "IP", wave: "弹次" },
 } as const;
 export type Variant = { id: string; name: string; secret: boolean; qty: number };
@@ -29,6 +65,8 @@ export type TextKey = Fields<(typeof textFields)[Media]>;
 export type Metadata = Partial<Record<TextKey, string>> & {
   has_obi?: boolean;
   variants?: Variant[];
+  build_status?: KitStatus | null;
+  techniques?: KitTechnique[];
 };
 
 export function isMedia(key: unknown): key is Media {
@@ -88,6 +126,20 @@ export function metadataFor(media: Media, value: unknown, reading = false): Meta
       output[key as TextKey] = v.trim();
     else if (media === "vinyl" && key === "has_obi" && typeof v === "boolean") output.has_obi = v;
     else if (media === "gacha" && key === "variants" && validVariants(v)) output.variants = v;
+    else if (
+      media === "model_kit" &&
+      key === "build_status" &&
+      (v === null || (typeof v === "string" && Object.hasOwn(kitStatuses, v)))
+    )
+      output.build_status = v as KitStatus | null;
+    else if (
+      media === "model_kit" &&
+      key === "techniques" &&
+      Array.isArray(v) &&
+      v.every((entry) => typeof entry === "string" && Object.hasOwn(kitTechniques, entry)) &&
+      new Set(v).size === v.length
+    )
+      output.techniques = v;
     else if (!reading) return;
   }
   return output;

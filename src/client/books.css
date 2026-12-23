@@ -738,3 +738,46 @@ main:has(.bookshelf) {
 .book-actions[data-preview="true"] .primary {
   order: -1;
 }
+
+.binding[data-media="model_kit"] {
+  height: auto;
+  aspect-ratio: 1.32;
+  writing-mode: horizontal-tb;
+  letter-spacing: 0.04em;
+  border: 1px solid #263e4c;
+  border-radius: 2px;
+  background: linear-gradient(135deg, #3f6170 36%, #263e4c 37% 70%, #99422b 71%);
+  box-shadow:
+    0 4px #172b37,
+    0 6px 5px #30190033;
+  text-shadow: 0 1px 2px #0009;
+  display: block;
+  text-align: center;
+  padding: 0.7em 0.2em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.binding[data-media="model_kit"]::before {
+  inset: 3px;
+}
+.book-editor .kit-techniques {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+.book-editor .kit-techniques label {
+  min-height: 44px;
+}
+.kit-filters {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+  align-items: center;
+  font-size: 14px;
+  color: var(--accent);
+}
+.media-filters .kit-filters span {
+  padding-inline-start: 0.75rem;
+}

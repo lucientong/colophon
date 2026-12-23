@@ -1,6 +1,6 @@
 import "./media-display.css";
 import type { Book } from "../shared/books.ts";
-import { progress, type Variant } from "../shared/media.ts";
+import { kitStatuses, kitTechniques, progress, type Variant } from "../shared/media.ts";
 import { MediaDisplay as Display } from "./public-media-display.tsx";
 
 function SetTray({ variants }: { variants: Variant[] }) {
@@ -27,6 +27,7 @@ function SetTray({ variants }: { variants: Variant[] }) {
 }
 
 export function MediaDisplay({ book, imageUrl }: { book: Book; imageUrl?: string }) {
+  const { build_status, techniques } = book.metadata ?? {};
   const extra =
     book.media_type === "game"
       ? book.metadata?.condition
@@ -36,6 +37,22 @@ export function MediaDisplay({ book, imageUrl }: { book: Book; imageUrl?: string
   return (
     <>
       <Display book={book} imageUrl={imageUrl} extra={extra} />
+      {book.media_type === "model_kit" && (build_status || !!techniques?.length) && (
+        <div className="kit-work">
+          {build_status && (
+            <p>
+              <span>制作进度</span>
+              {kitStatuses[build_status]}
+            </p>
+          )}
+          {!!techniques?.length && (
+            <p>
+              <span>制作工艺</span>
+              {techniques.map((key) => kitTechniques[key]).join("、")}
+            </p>
+          )}
+        </div>
+      )}
       {book.media_type === "gacha" && <SetTray variants={book.metadata?.variants ?? []} />}
     </>
   );
