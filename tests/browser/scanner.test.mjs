@@ -30,11 +30,11 @@ const copy = {
   identifier_norm: "9780306406157",
   revision: 1,
 };
-async function open(t, width = 390, { direct = false, replay = false } = {}) {
+async function open(t, width = 390, { direct = false, replay = false, initial = [copy] } = {}) {
   const page = await browser.newPage({ viewport: { width, height: 760 }, serviceWorkers: "block" });
   t.after(() => page.close());
   page.setDefaultTimeout(5000);
-  const items = [copy],
+  const items = [...initial],
     writes = [],
     keys = [],
     lookups = [],
@@ -296,4 +296,81 @@ test("direct scan waits for a camera click and reuses the queued UUID after a lo
   await page.getByText("已保存《手输藏品》").waitFor();
   assert.equal(keys.length, 4);
   assert.equal(keys[3], undefined);
+});
+
+test("JAN checks show each kit's progress locally and allow another box", async (t) => {
+  const jan = "4901234567894";
+  const initial = ["sealed", "completed", null].map((build_status, i) => ({
+    ...copy,
+    media_type: "model_kit",
+    id: `kit-10000${i}`,
+    metadata: { build_status },
+    identifier_value: jan,
+    identifier_norm: jan,
+  }));
+  const { page, button, scan, writes, lookups } = await open(t, 390, { initial });
+  await scan(jan);
+  function checkRows(rows) {
+    assert.equal(rows.length, 3);
+    assert.match(rows[0], /未拆盒 #100000/);
+    assert.match(rows[1], /已完工 #100001/);
+    assert.match(rows[2], /进度未登记 #100002/);
+  }
+  checkRows(await page.locator(".scanner li p").allTextContents());
+  await button("查看已有").first().click();
+  const field = page.getByLabel("JAN 码", { exact: true });
+  const rows = page.locator("#kit-matches li");
+  await field.focus();
+  await field.blur();
+  assert.equal(await rows.count(), 2);
+  assert.doesNotMatch(await page.locator("#kit-matches").innerText(), /100000/);
+  await button("关闭").click();
+  await page.keyboard.press("Escape");
+  await button("登记藏品").click();
+  await page.locator("dialog select").first().selectOption("model_kit");
+  await page.locator('[name="title"]').fill("云朵练习");
+  const reads = [];
+  page.on("request", (req) => reads.push(req.url()));
+  await field.fill("４９０-1234567894");
+  await field.press("Tab");
+  checkRows(await rows.allTextContents());
+  await field.fill("4901234567895");
+  await field.blur();
+  assert.equal(await rows.count(), 0);
+  await field.fill(jan);
+  await field.blur();
+  assert.deepEqual(reads, []);
+  assert.deepEqual(lookups, []);
+  await button("保存藏品").click();
+  await page.locator(".book-editor:not(.scanner)").waitFor({ state: "hidden" });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].identifier_value, jan);
+});
+
+test("owner filters keep their height and native arrows during index reload", async (t) => {
+  const { page } = await open(t);
+  await page.keyboard.press("Escape");
+  const filters = page.locator(".media-filters select");
+  const bar = page.locator(".batch-bar");
+  const before = await bar.boundingBox();
+  const gate = Promise.withResolvers();
+  await page.route("**/api/admin/index", async (route) => {
+    await gate.promise;
+    await route.fallback();
+  });
+  await page.reload();
+  await page.getByText("正在读取藏品…").waitFor();
+  assert.equal(await page.locator(".media-filters select:disabled").count(), 4);
+  assert.equal((await bar.boundingBox()).y, before.y);
+  gate.resolve();
+  await page.locator(".book-entry").waitFor();
+  assert.equal((await bar.boundingBox()).y, before.y);
+  assert.ok(
+    await filters.evaluateAll((nodes) =>
+      nodes.every((node) => {
+        const style = getComputedStyle(node);
+        return !node.disabled && style.appearance === "auto" && style.backgroundImage === "none";
+      }),
+    ),
+  );
 });

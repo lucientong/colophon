@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Binding } from "./binding.tsx";
 import { loadPublicCover, type PublicBook } from "./public-books.ts";
-import { Artwork, KitCase } from "./public-media-display.tsx";
+import { MediaShell } from "./public-media-display.tsx";
 
 export function usePublicImage(id?: string | null, target?: React.RefObject<HTMLElement | null>) {
   const [image, setImage] = useState<{ id: string; url: string }>();
@@ -53,21 +53,17 @@ export function BookCover({ title, imageUrl }: { title: string; imageUrl?: strin
   );
 }
 
-export function PublicCover({ book }: { book: PublicBook }) {
+export function PublicCover({ book, shade }: { book: PublicBook; shade?: number }) {
   const target = useRef<HTMLSpanElement>(null);
   const imageUrl = usePublicImage(book.cover_id, target);
   const media = book.media_type ?? "book";
-  if (media === "book" && !book.cover_id) return <Binding title={book.title} />;
+  if (media === "book" && !book.cover_id) return <Binding title={book.title} shade={shade} />;
   return (
     <span ref={target} className="public-art" data-media={media} aria-hidden="true">
       {media === "book" ? (
         <BookCover title={book.title} imageUrl={imageUrl} />
-      ) : media === "model_kit" ? (
-        <KitCase book={{ ...book, media_type: media }} imageUrl={imageUrl} />
       ) : (
-        <span className="public-frame">
-          <Artwork book={{ ...book, media_type: media }} imageUrl={imageUrl} />
-        </span>
+        <MediaShell book={{ ...book, media_type: media }} imageUrl={imageUrl} />
       )}
     </span>
   );

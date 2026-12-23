@@ -99,6 +99,8 @@ test("owner can locate mixed media in both directions without sharing a location
   });
   page.setDefaultTimeout(6000);
   const errors = [];
+  const writes = [];
+  let dropResponse = "";
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("dialog", (d) => d.accept());
   await page.route("**/*", async (route) => {
@@ -121,6 +123,14 @@ test("owner can locate mixed media in both directions without sharing a location
         );
         if (!res.ok || res.headers.get("cache-control") !== "no-store")
           errors.push([url.pathname, res.status]);
+        if (request.method() === "POST") {
+          writes.push(url.pathname);
+          // Simulate a connection loss after the real local transaction committed.
+          if (dropResponse === url.pathname) {
+            dropResponse = "";
+            return route.abort("aborted");
+          }
+        }
         return route.fulfill({
           status: res.status,
           headers: Object.fromEntries(res.headers),
@@ -217,5 +227,61 @@ test("owner can locate mixed media in both directions without sharing a location
     db.prepare("SELECT shelf_location FROM items WHERE id='back'").get().shelf_location,
     "旧柜东侧",
   );
+  assert.equal(writes.filter((path) => path === "/api/admin/shelves/assign").length, 2);
+  await click("关闭");
+  const book = page.locator(".book-entry").filter({ hasText: "潮汐手记" });
+  const archive = "/api/admin/items/back/signatures";
+  // Leaving the archive cancels an unfinished read without writing.
+  const gate = Promise.withResolvers();
+  await page.route(
+    origin + archive,
+    async (route) => {
+      await gate.promise;
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+  const started = page.waitForRequest(origin + archive);
+  const cancelled = page.waitForEvent("requestfailed", (req) => req.url() === origin + archive);
+  await click("签名档案");
+  await started;
+  await click("返回");
+  assert.equal((await cancelled).method(), "GET");
+  gate.resolve();
+  await click("签名档案");
+  await field("签名人 *").fill("纸舟");
+  await click("保存签名");
+  await book.getByText(/纸舟/).waitFor();
+  assert.equal(
+    db.prepare("SELECT signer_name FROM signatures WHERE item_id='back'").get().signer_name,
+    "纸舟",
+  );
+  await book.click();
+  await click("签名档案");
+  await click("新增签名");
+  await field("签名人 *").fill("晚风");
+  dropResponse = archive;
+  await click("保存签名");
+  await page.getByText(/提交结果未确认/).waitFor();
+  await click("刷新核对");
+  await book.getByText(/晚风/).waitFor();
+  assert.equal(writes.filter((path) => path === archive).length, 2);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM signatures WHERE item_id='back'").get().n, 2);
+
+  await click("格位");
+  await dialog.getByText("靠窗的第一格").click();
+  await click("分配藏品");
+  await page.getByRole("checkbox", { name: /潮汐手记/ }).check();
+  dropResponse = "/api/admin/shelves/assign";
+  await click("分配到此格位");
+  await page.getByText(/未能确认写入结果/).waitFor();
+  await click("刷新格位与藏品");
+  await dialog.getByText("靠窗的第一格").click();
+  await dialog.getByText("潮汐手记", { exact: true }).waitFor();
+  assert.equal(writes.filter((path) => path === "/api/admin/shelves/assign").length, 3);
+  assert.deepEqual(slots(), [
+    ["back", a],
+    ["front", a],
+  ]);
   assert.deepEqual(errors, []);
 });

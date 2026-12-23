@@ -15,6 +15,7 @@ import {
 } from "./books.ts";
 import { BookEditor, type Selection } from "./editor.tsx";
 import { readOwnerView, remember } from "./preferences.ts";
+import { MediaShell } from "./public-media-display.tsx";
 import { Scanner } from "./scanner.tsx";
 import { ShelfSlots, type SlotStart } from "./shelf-slots.tsx";
 import study from "./study.svg";
@@ -33,6 +34,7 @@ type Index = {
 type EntryProps = { book: Book; select: (selection: Selection) => void };
 
 function BookSpine({ book, active, pick }: { book: Book; active: boolean; pick: () => void }) {
+  const characters = Array.from(book.title);
   const label = [
     book.title,
     book.creator,
@@ -43,17 +45,24 @@ function BookSpine({ book, active, pick }: { book: Book; active: boolean; pick: 
     .filter(Boolean)
     .join(" · ");
   return (
-    <li>
+    <li data-wide={book.media_type === "book" && characters.length > 16}>
       <button
         type="button"
-        className="owner-spine"
-        data-shade={book.title.charCodeAt(0) % 4}
+        className={book.media_type === "book" ? "owner-spine" : "owner-object"}
         title={label}
         aria-label={`查看 · ${label}`}
         aria-current={active}
         onClick={pick}
       >
-        <strong>{book.title}</strong>
+        {book.media_type === "book" ? (
+          <strong data-long={characters.length > 7}>
+            {characters.length > 32 ? `${characters.slice(0, 31).join("")}…` : book.title}
+          </strong>
+        ) : (
+          <span className="public-art" data-media={book.media_type}>
+            <MediaShell book={book} />
+          </span>
+        )}
         <small>{statusNames[book.status]}</small>
       </button>
     </li>
@@ -445,101 +454,103 @@ export default function Bookshelf({
           </button>
         )}
       </search>
-      {index && (
-        <div className="media-filters">
-          <select
-            aria-label="媒介"
-            value={media}
-            onChange={(e) => {
-              setMedia(e.target.value);
-              setKitFilter("");
-              changeFilter(filter);
-            }}
-          >
-            <option value="">全部媒介</option>
-            {Object.entries(mediaNames).map(([key, label]) => (
-              <option value={key} key={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="地区"
-            value={region}
-            onChange={(e) => {
-              setRegion(e.target.value);
-              changeFilter(filter);
-            }}
-          >
-            <option value="">全部地区</option>
-            {index.regions.map((v) => (
-              <option key={v}>{v}</option>
-            ))}
-          </select>
-          <select
-            aria-label="亲签"
-            value={signed}
-            onChange={(e) => {
-              setSigned(e.target.value);
-              changeFilter(filter);
-            }}
-          >
-            <option value="">全部签名</option>
-            <option value="yes">有亲签</option>
-            <option value="no">无亲签</option>
-          </select>
-          <select
-            aria-label="标签"
-            value={tag}
-            onChange={(e) => {
-              setTag(e.target.value);
-              changeFilter(filter);
-            }}
-          >
-            <option value="">全部标签</option>
-            {index.tags.map((v) => (
-              <option key={v}>{v}</option>
-            ))}
-          </select>
-          {media === "model_kit" && matches && (
-            <div className="kit-filters">
-              <select
-                aria-label="筛选拼装进度"
-                value={kitFilter}
-                onChange={(event) => {
-                  setKitFilter(event.target.value);
-                  changeFilter("all");
-                }}
-              >
-                <option value="">全部进度</option>
-                <option value="backlog">仅看堆积</option>
-                {Object.entries(kitStatuses).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-                <option value="unset">进度未登记</option>
-              </select>
-              <span>堆积 {matches.backlog} 盒</span>
-            </div>
-          )}
-        </div>
-      )}
-      {results && (
-        <div className="book-tabs">
-          {(["all", ...bookStatuses] as const).map((value) => (
-            <button
-              type="button"
-              key={value}
-              aria-pressed={filter === value}
-              onClick={() => changeFilter(value)}
-            >
-              {value === "all" ? "全部" : statusNames[value]}
-              <small>{count(results, value)}</small>
-            </button>
+      <div className="media-filters">
+        <select
+          disabled={!results}
+          aria-label="媒介"
+          value={media}
+          onChange={(e) => {
+            setMedia(e.target.value);
+            setKitFilter("");
+            changeFilter(filter);
+          }}
+        >
+          <option value="">全部媒介</option>
+          {Object.entries(mediaNames).map(([key, label]) => (
+            <option value={key} key={key}>
+              {label}
+            </option>
           ))}
-        </div>
-      )}
+        </select>
+        <select
+          disabled={!results}
+          aria-label="地区"
+          value={region}
+          onChange={(e) => {
+            setRegion(e.target.value);
+            changeFilter(filter);
+          }}
+        >
+          <option value="">全部地区</option>
+          {index?.regions.map((v) => (
+            <option key={v}>{v}</option>
+          ))}
+        </select>
+        <select
+          disabled={!results}
+          aria-label="亲签"
+          value={signed}
+          onChange={(e) => {
+            setSigned(e.target.value);
+            changeFilter(filter);
+          }}
+        >
+          <option value="">全部签名</option>
+          <option value="yes">有亲签</option>
+          <option value="no">无亲签</option>
+        </select>
+        <select
+          disabled={!results}
+          aria-label="标签"
+          value={tag}
+          onChange={(e) => {
+            setTag(e.target.value);
+            changeFilter(filter);
+          }}
+        >
+          <option value="">全部标签</option>
+          {index?.tags.map((v) => (
+            <option key={v}>{v}</option>
+          ))}
+        </select>
+        {media === "model_kit" && (
+          <div className="kit-filters">
+            <select
+              disabled={!results}
+              aria-label="筛选拼装进度"
+              value={kitFilter}
+              onChange={(event) => {
+                setKitFilter(event.target.value);
+                changeFilter("all");
+              }}
+            >
+              <option value="">全部进度</option>
+              <option value="backlog">仅看堆积</option>
+              {Object.entries(kitStatuses).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+              <option value="unset">进度未登记</option>
+            </select>
+            <span>堆积 {matches?.backlog ?? "—"} 盒</span>
+          </div>
+        )}
+      </div>
+      <div className="book-tabs">
+        {(["all", ...bookStatuses] as const).map((value) => (
+          <button
+            type="button"
+            key={value}
+            disabled={!results}
+            aria-pressed={filter === value}
+            onClick={() => changeFilter(value)}
+          >
+            {value === "all" ? "全部" : statusNames[value]}
+            <small>{results ? count(results, value) : "—"}</small>
+          </button>
+        ))}
+      </div>
       <div className="batch-bar">
         <div role="status" className="shelf-notice">
           {message}
@@ -715,6 +726,7 @@ export default function Bookshelf({
       {selection && (
         <BookEditor
           key={selection.mode}
+          books={index?.books}
           selection={selection}
           session={session}
           onExpire={onExpire}

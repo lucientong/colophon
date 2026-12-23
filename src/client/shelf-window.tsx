@@ -3,7 +3,51 @@ import { mediaNames } from "../shared/media.ts";
 import { label } from "./exhibition.tsx";
 import type { PublicBook } from "./public-books.ts";
 import { PublicCover } from "./public-cover.tsx";
-import { rowStart, shelfLayout, shelfWindow } from "./shelf-layout.ts";
+import { mixedShelf, rowStart, shelfLayout, shelfWindow } from "./shelf-layout.ts";
+
+const words =
+  typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter("zh", { granularity: "word" })
+    : undefined;
+
+function catalogTitle(title: string) {
+  if (!words) return title;
+  return Array.from(words.segment(title), ({ segment, index }) =>
+    /^[\p{Script=Han}]{2,4}$/u.test(segment) ? (
+      <span className="keep-word" key={index}>
+        {segment}
+      </span>
+    ) : (
+      segment
+    ),
+  );
+}
+
+function byline(book: PublicBook, mixed: boolean) {
+  const { media_type: type = "book", metadata: m, publisher_or_label: label, creator } = book;
+  const attribution = {
+    book: [creator || label],
+    vinyl: [creator, label],
+    game: [m?.platform, creator || label],
+    figure: [m?.ip, m?.manufacturer || label, m?.line, creator],
+    model_kit: [
+      [m?.grade, m?.scale].filter(Boolean).join(" "),
+      m?.series,
+      m?.manufacturer || label,
+    ],
+    gacha: [m?.ip, label, m?.wave],
+    other: [creator || label],
+  };
+  return [
+    ...new Set(
+      [
+        mixed && mediaNames[type],
+        ...attribution[type],
+        book.edition_note || book.release_year,
+      ].filter(Boolean),
+    ),
+  ].join(" · ");
+}
 
 type Props = {
   books: PublicBook[];
@@ -41,9 +85,9 @@ export function ShelfWindow({ books, current, catalog, mixed, dialog, open }: Pr
       if (!node) return;
       const css = getComputedStyle(node);
       const tracks = css.gridTemplateColumns.split(" ");
-      const count = catalog || objects ? tracks.length : 0;
+      const count = catalog ? tracks.length : 0;
       const size = node.getBoundingClientRect().width;
-      // Catalog auto rows reserve two lines each for title and attribution.
+      // Catalog auto rows reserve three title lines and two attribution lines.
       const step =
         parseFloat(css.gridAutoRows) + (catalog ? parseFloat(tracks[0] ?? "") / 0.76 : 0);
       if (size === width && step === pitch && columns === count) return;
@@ -58,7 +102,8 @@ export function ShelfWindow({ books, current, catalog, mixed, dialog, open }: Pr
       width = size;
       pitch = step;
       columns = count;
-      slots = shelfLayout(books, width, columns);
+      slots =
+        objects && !catalog ? mixedShelf(books, width, pitch) : shelfLayout(books, width, columns);
       setLayout({ slots, pitch });
     }
     measure();
@@ -132,16 +177,19 @@ export function ShelfWindow({ books, current, catalog, mixed, dialog, open }: Pr
           const slot = slots[index];
           if (!book || !slot) return null;
           const { spine } = slot;
+          const subtitle = catalog ? byline(book, mixed) : "";
           return (
             <li
               key={book.id}
               className="shelf-slot"
               data-index={index}
+              data-depth={index % 4}
               aria-setsize={books.length}
               aria-posinset={index + 1}
               style={{
                 top: slot.row * pitch,
                 left: slot.left,
+                width: slot.width,
                 gridColumn: slot.column && `${slot.column} / span 1`,
               }}
             >
@@ -151,8 +199,8 @@ export function ShelfWindow({ books, current, catalog, mixed, dialog, open }: Pr
                 aria-current={current === index}
                 className={catalog ? undefined : spine ? "study-spine" : "study-feature"}
                 aria-label={catalog ? undefined : label(book)}
-                title={catalog ? undefined : label(book)}
-                data-cloth={spine?.shade}
+                title={catalog ? [book.title, subtitle].filter(Boolean).join(" · ") : label(book)}
+                data-cloth={spine && slot.shade}
                 style={spine && { height: spine.height, width: spine.width }}
                 onKeyDown={(event) => {
                   if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -175,7 +223,15 @@ export function ShelfWindow({ books, current, catalog, mixed, dialog, open }: Pr
                   open(book.id);
                 }}
               >
-                {spine ? <span>{book.title}</span> : <PublicCover book={book} />}
+                {spine ? (
+                  <span data-long={Array.from(book.title).length > 7}>{book.title}</span>
+                ) : catalog ? (
+                  <span className="catalog-art">
+                    <PublicCover book={book} shade={slot.shade} />
+                  </span>
+                ) : (
+                  <PublicCover book={book} shade={slot.shade} />
+                )}
                 {!catalog && book.cover_id && book.media_type && book.media_type !== "book" && (
                   <span className="study-object-label">
                     {mediaNames[book.media_type]} · {book.title}
@@ -184,18 +240,8 @@ export function ShelfWindow({ books, current, catalog, mixed, dialog, open }: Pr
                 {book.has_signed && <span className="library-seal">亲签</span>}
                 {catalog && (
                   <>
-                    <strong>{book.title}</strong>
-                    <span className="library-byline">
-                      {[
-                        mixed && mediaNames[book.media_type ?? "book"],
-                        book.media_type === "model_kit"
-                          ? [book.metadata?.grade, book.metadata?.scale].filter(Boolean).join(" ")
-                          : book.creator,
-                        book.edition_note || book.release_year,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
+                    <strong>{catalogTitle(book.title)}</strong>
+                    <span className="library-byline">{subtitle}</span>
                   </>
                 )}
               </button>

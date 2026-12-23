@@ -96,7 +96,7 @@ main:has(.library) {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   margin: 2rem 0;
   column-gap: 2.5rem;
-  grid-auto-rows: calc(3.2rem + 58px + 42px);
+  grid-auto-rows: calc(3.2rem + 87px + 42px);
 }
 .catalog-window .shelf-slot {
   inset-inline: 0;
@@ -109,17 +109,32 @@ main:has(.library) {
   padding: 0;
   text-align: left;
 }
+.catalog-art {
+  width: 100%;
+  aspect-ratio: 0.76;
+  display: flex;
+  justify-content: center;
+  align-items: end;
+}
 .catalog-window button > strong {
+  -webkit-line-clamp: 3;
+  text-wrap: balance;
+  line-break: strict;
   margin: 1rem 0 0.2rem;
   font: 600 20px / 1.45 var(--serif);
-  letter-spacing: 0.045em;
+  letter-spacing: 0.02em;
+}
+.keep-word {
+  white-space: nowrap;
 }
 .catalog-window button:hover > strong {
   color: var(--accent);
 }
 .library-byline {
+  -webkit-line-clamp: 2;
   color: var(--soft);
   font-size: 14px;
+  text-wrap: pretty;
 }
 .library-cover {
   --cloth: #305951;
@@ -151,6 +166,9 @@ main:has(.library) {
 .library-cover[data-cloth="4"] {
   --cloth: #485e46;
 }
+.library-cover[data-cloth="5"] {
+  --cloth: #703844;
+}
 .library-cover > span {
   position: absolute;
   z-index: 1;
@@ -160,12 +178,20 @@ main:has(.library) {
   color: #263a34;
   font: 600 clamp(14px, 3.9vw, 19px) / 1.1 var(--serif);
   letter-spacing: 0.14em;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-wrap: balance;
   overflow: hidden;
+  max-width: 65%;
   max-height: 78%;
   box-shadow: 0 1px 4px #170b0433;
   right: 12%;
   top: 8%;
+}
+.library-cover > span[data-long="true"] {
+  font-size: clamp(12px, 3.25vw, 16px);
+  line-height: 1.35;
+  letter-spacing: 0.04em;
 }
 .library-cover svg {
   position: absolute;
@@ -241,7 +267,7 @@ main:has(.library) {
   .catalog-window .shelf-window {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 1.4rem;
-    grid-auto-rows: calc(2.95rem + 53px + 39px);
+    grid-auto-rows: calc(2.95rem + 79px + 39px);
     margin-top: 1.5rem;
   }
   .catalog-window button > strong {
@@ -356,47 +382,8 @@ main:has(.library) {
   container-type: inline-size;
 }
 .photo-cover.library-cover {
-  object-fit: contain;
+  object-fit: cover;
   background: #202621;
-}
-.public-frame {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 4 / 5;
-  box-sizing: border-box;
-  border: 6px ridge #916743;
-  box-shadow: 1px 4px 12px #24100636;
-  display: flex;
-  background: #232720;
-}
-.public-frame .object-print {
-  font-size: clamp(11px, 7cqw, 16px);
-  text-align: center;
-}
-.public-frame .object-photo {
-  position: absolute;
-  inset: 0;
-}
-.public-art[data-media="game"] .public-frame {
-  border: 4px solid #30465e;
-  border-top-width: 14px;
-  border-radius: 6px;
-  width: 86%;
-  aspect-ratio: 2 / 3;
-}
-.public-art[data-media="vinyl"] .public-frame {
-  aspect-ratio: 1;
-  border: 1px solid #d9c79f;
-}
-.public-art[data-media="gacha"] .public-frame {
-  aspect-ratio: 1;
-  border: 4px double #d9c79f;
-  border-radius: 6%;
-  overflow: hidden;
-}
-.public-art[data-media="other"] .public-frame {
-  border: 7px solid #efe3ca;
-  border-bottom-width: 22px;
 }
 .detail-actions {
   display: flex;
@@ -421,7 +408,6 @@ main:has(.library) {
 .catalog-window button > :is(strong, .library-byline) {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
   overflow: hidden;
 }
 

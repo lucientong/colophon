@@ -137,35 +137,39 @@
     26px Georgia,
     serif;
 }
+/* Both the shelf lip and its light repeat at the virtual row pitch. */
 .study-shelves {
-  --row: 278px;
+  --row: 288px;
+  --glow: light-dark(#ffdda01f, #ffba5a70);
   background:
-    repeating-linear-gradient(
-      178deg,
-      #ffc9830d,
-      transparent 2px,
-      #21080024 3px,
-      transparent 4px 7px
-    ),
+    linear-gradient(90deg, #0f0805c4, transparent 5%, transparent 95%, #100805bd),
     linear-gradient(
-      #120803d9,
-      transparent 42%,
-      #1006017a 86%,
-      #ac7745 86.4%,
-      #64331c 90%,
-      #d59a59 90.4%,
-      #4c2816 91%,
-      #744024 92%,
-      #40200f 97%,
-      #170c05
+      #100805ad,
+      transparent 14%,
+      transparent calc(100% - 54px),
+      #100805bd calc(100% - 50px),
+      #42291b66 calc(100% - 49px),
+      #f7c98b55 calc(100% - 27px),
+      #f8d9a487 calc(100% - 26px),
+      #23110770 calc(100% - 24px),
+      #29140899 calc(100% - 4px),
+      #130904
     )
     0 0 / 100% var(--row),
-    repeating-linear-gradient(90deg, #56331e, #673e25 80px, #321d10 82px, #56331e 84px);
-  box-shadow: inset 0 0 25px 7px #120701b3;
-  border: 7px ridge #764629;
-  border-radius: 5px;
-  padding: 0 3%;
+    radial-gradient(ellipse 62% 80% at 50% 0, var(--glow), transparent) 0 0 / 100% var(--row),
+    linear-gradient(transparent 2px, light-dark(#5b4333a6, #281914c7) 3px 100%) 0 0 / 100%
+    var(--row),
+    url("./wood.webp") center top / auto var(--row);
+  box-shadow:
+    inset 0 4px 18px #120905a6,
+    0 1px 3px #130c072b;
+  border: 4px solid light-dark(#5e4432, #39271d);
+  border-radius: 4px;
+  padding: 0 2%;
   min-height: var(--row);
+}
+.study-shelves[data-mixed="true"] {
+  --row: clamp(214px, 64vw, 288px);
 }
 .shelf-window {
   padding: 0;
@@ -185,7 +189,19 @@
   display: flex;
   justify-content: center;
   align-items: end;
-  height: calc(var(--row) - 31px);
+  height: calc(var(--row) - 32px - var(--recess, 0px));
+}
+.study-shelves [data-depth="1"] {
+  --recess: 10px;
+  --turn: 9deg;
+}
+.study-shelves [data-depth="2"] {
+  --recess: 4px;
+  --turn: 5deg;
+}
+.study-shelves [data-depth="3"] {
+  --recess: 13px;
+  --turn: 12deg;
 }
 .study-shelves button {
   position: relative;
@@ -194,9 +210,51 @@
   transition: translate 0.25s;
 }
 .study-feature {
-  width: 167px;
-  height: 220px;
-  margin-inline: 4px;
+  width: 165px;
+  margin-inline: 5px;
+  align-items: end;
+  transform-origin: center bottom;
+  transform: perspective(940px) rotateY(var(--turn, 3deg));
+}
+.study-shelves[data-mixed="true"] .study-feature {
+  width: 100%;
+  margin: 0;
+}
+.study-feature::before {
+  content: "";
+  position: absolute;
+  inset: auto -7% -7px -9%;
+  height: 16px;
+  background: radial-gradient(ellipse closest-side, #110703eb 24%, #12080580 68%, transparent);
+  z-index: -1;
+}
+.study-feature:has(.library-cover)::after {
+  content: "";
+  position: absolute;
+  right: 99.5%;
+  bottom: 0;
+  width: clamp(5px, 5%, 9px);
+  height: 100%;
+  transform: skewY(23deg);
+  transform-origin: right bottom;
+  background:
+    linear-gradient(90deg, #190e0970, #fff2 20%, #130a055e),
+    repeating-linear-gradient(90deg, #987754, #e3c899 1px, #ad8c61 2px);
+  box-shadow: -3px 2px 4px #11070399;
+  border-radius: 3px 0 0 2px;
+}
+.study-feature .public-art[data-media="book"]::after {
+  position: absolute;
+  content: "";
+  inset: 0;
+  background: linear-gradient(90deg, #10060088, #fff3 2%, #0004 5%, #fff2 6%, transparent 9%);
+}
+.study-shelves .shelf-slot:has(.study-feature) {
+  filter: drop-shadow(-3px 2px 3px #0c070452);
+}
+.study-feature .public-art[data-media="vinyl"],
+.study-volume .public-art[data-media="vinyl"] {
+  aspect-ratio: 1;
 }
 .study-feature .library-cover > span {
   font-size: 15px;
@@ -247,10 +305,16 @@
   font: 600 17px var(--serif);
   text-shadow: 0 1px #241205;
   letter-spacing: 0.12em;
-  white-space: nowrap;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  max-width: 94%;
   overflow: hidden;
-  text-overflow: ellipsis;
   max-height: calc(100% - 48px);
+}
+.study-spine span[data-long="true"] {
+  font-size: 14px;
+  line-height: 1.3;
+  letter-spacing: 0.03em;
 }
 .study-spine:has(.library-seal) span:first-child {
   max-height: calc(100% - 72px);
@@ -265,8 +329,7 @@
   font-size: 12px;
 }
 .study-spine[aria-current="true"] {
-  outline: 2px solid #e4bd7b;
-  outline-offset: -3px;
+  color: #fff4bd;
 }
 .study-shelves button:is(:hover, :focus-visible, :where(.study-spine[aria-current="true"])) {
   translate: 0 -7px;
@@ -314,45 +377,19 @@
 }
 .study-object-label {
   position: absolute;
-  bottom: 0;
-  background: #142a23e6;
+  top: calc(100% + 8px + var(--recess, 0px));
   color: #fff3d9;
-  padding: 0.3em;
-  box-sizing: border-box;
+  text-shadow: 0 1px 2px #120803;
   width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 14px var(--serif);
-}
-/* The top of the board starts at 86.4% of the repeating wood texture. */
-.study-shelves[data-mixed="true"] {
-  --row: clamp(200px, 68vw, 278px);
-}
-.study-shelves[data-mixed="true"] .shelf-window {
-  grid-template-columns: repeat(auto-fill, minmax(min(135px, 46%), 1fr));
-  column-gap: 8px;
-}
-.study-shelves[data-mixed="true"] .shelf-slot {
-  inset-inline: 0;
-  height: calc(var(--row) * 0.89);
-}
-.study-shelves[data-mixed="true"] .study-feature {
-  align-items: end;
-  width: min(100%, 167px, calc(var(--row) * 0.602));
-  height: auto;
-  margin: 0;
-  min-width: 0;
-}
-/* Keep the shelf title below the plinth so it never masks the photo. */
-.study-feature:has(.study-object-label) .public-art[data-media="model_kit"] {
-  box-sizing: border-box;
-  padding-bottom: 27px;
-}
-.study-feature:has(.public-art[data-media="model_kit"]) .study-object-label {
-  height: 27px;
-  line-height: 18px;
+  font: 13px / 20px var(--serif);
 }
 .study-volume[data-side="0"]:has(.kit-case) {
   transform: translateX(-50%);
+}
+
+.study-display .study-volume:has(.public-art[data-media="vinyl"]) {
+  width: min(72cqw, 77cqh);
 }

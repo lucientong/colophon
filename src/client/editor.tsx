@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { type Book, type BookInput, bookStatuses, bookTextLimits } from "../shared/books.ts";
 import { type Media, mediaNames } from "../shared/media.ts";
 import { barcode, indexBarcodes, type PendingScan } from "./barcodes.ts";
 import {
   canPublishBook,
   copyBook,
+  copyStatus,
   indexBooks,
   parseTags,
   requestBooks,
@@ -26,6 +27,7 @@ export type Selection =
   | { mode: "edit"; book: Book; receive?: boolean };
 
 type Props = {
+  books: Book[] | undefined;
   selection: Selection;
   session: Session;
   onExpire: () => void;
@@ -53,6 +55,7 @@ const labels = {
 };
 
 export function BookEditor({
+  books,
   selection,
   session,
   onExpire,
@@ -85,6 +88,13 @@ export function BookEditor({
     receiving ? "owned" : (initial.status ?? "owned"),
   );
   const [rows, setRows] = useState(initial.metadata?.variants ?? []);
+  const [checkedCode, setCheckedCode] = useState<string>();
+  const copies = useMemo(() => {
+    if (!books || media !== "model_kit" || !checkedCode) return [];
+    return (indexBarcodes(books).get(checkedCode) ?? []).filter(
+      (book) => book.media_type === "model_kit" && book.id !== current?.id,
+    );
+  }, [books, media, checkedCode, current?.id]);
   const isBook = media === "book";
   const caption = {
     ...labels,
@@ -126,6 +136,11 @@ export function BookEditor({
           maxLength={bookTextLimits[name]}
           defaultValue={initial[name] ?? ""}
           placeholder={placeholder}
+          {...(name === "identifier_value" && {
+            onBlur: (event) => setCheckedCode(barcode(event.currentTarget.value)?.key),
+            onChange: () => setCheckedCode(undefined),
+            "aria-describedby": copies.length ? "kit-matches" : undefined,
+          })}
         />
       </label>
     );
@@ -500,7 +515,26 @@ export function BookEditor({
                 setChanged(true);
               }}
             />
-            {field("identifier_value")}
+            <div>
+              {field("identifier_value")}
+              <div role="status" id="kit-matches">
+                {copies.length > 0 && (
+                  <div className="kit-matches">
+                    <strong>
+                      {current ? "另有" : "已有"} {copies.length} 盒同码模型
+                    </strong>
+                    {current ? "，请核对盒号。" : "，可继续登记另一盒。"}
+                    <ul>
+                      {copies.map((book) => (
+                        <li key={book.id}>
+                          {book.title} · {copyStatus(book)} #{book.id.slice(-6)}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            </div>
             <label>
               标签
               <input

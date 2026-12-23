@@ -230,3 +230,160 @@ test("a slow book opens only once through retry, and opens again after closing",
   assert.equal(requests, 3);
   assert.deepEqual(errors, []);
 });
+
+const displaySamples = [
+  ["book", "潮声与山色", {}],
+  ["book", "夏日通信", {}],
+  ["vinyl", "潮汐夜曲", { color: "透明钴蓝", has_obi: true, rpm: "33" }],
+  ["game", "海底历险记 暮色灯塔", { platform: "Nintendo Switch" }],
+  ["figure", "灯塔守望者", { ip: "海岸小镇", line: "典藏系列", manufacturer: "松间工坊" }],
+  ["model_kit", "MG 灯塔号 Ver.3.0", { grade: "MG", scale: "1/100", series: "星河航行" }],
+  ["gacha", "岛屿奇遇记 第 1 弹", { wave: "第一弹" }],
+  ["other", "夏日入场券", {}],
+].map(([media_type, title, metadata], i) => ({
+  ...items[i],
+  media_type,
+  title,
+  metadata,
+  creator: null,
+  has_signed: false,
+  release_year: null,
+}));
+
+for (const width of [390, 1440]) {
+  test(`theme, search and mixed gallery at ${width}px`, async (t) => {
+    const { page, errors } = await openLibrary(t, width, displaySamples);
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const search = page.getByRole("searchbox");
+    await search.waitFor();
+    assert.equal(await search.getAttribute("placeholder"), "名称、创作者、平台、角色");
+    await button("拼装模型").click();
+    assert.equal(await search.getAttribute("placeholder"), "名称、机体、等级");
+    await button("全部").click();
+    for (const [value, text] of [
+      ["dark", "夜间"],
+      ["light", "日间"],
+      ["auto", "自动"],
+    ]) {
+      await page.getByLabel("主题", { exact: true }).selectOption(value);
+      const label = page.locator(".theme span");
+      assert.equal(await label.textContent(), text);
+      assert.ok(
+        await label.evaluate(
+          (el) => el.offsetHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1,
+        ),
+      );
+    }
+    await page.getByLabel("主题", { exact: true }).selectOption("light");
+    const wall = page.locator(".study-shelves");
+    await wall.locator(".record-obi").waitFor();
+    await wall.locator(".figure-plinth").waitFor();
+    const cloth = await wall
+      .locator("[data-cloth]")
+      .evaluateAll((nodes) => nodes.map((n) => n.dataset.cloth));
+    assert.equal(cloth.length, 2);
+    assert.notEqual(cloth[0], cloth[1]);
+    // Use rendered line boxes, including when word boundaries split the text into spans.
+    for (const type of ["game", "gacha"]) {
+      const title = wall.locator(`[data-medium="${type}"] .object-print strong`);
+      const lines = await title.evaluate((node) => {
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        const rows = new Map();
+        const range = document.createRange();
+        for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+          for (let i = 0; i < text.length; i++) {
+            if (!text.data[i].trim()) continue;
+            range.setStart(text, i);
+            range.setEnd(text, i + 1);
+            // Perspective tilts each baseline slightly across the jacket.
+            const { top, height } = range.getBoundingClientRect();
+            const y = [...rows.keys()].find((prev) => Math.abs(prev - top) < height / 2) ?? top;
+            rows.set(y, (rows.get(y) ?? "") + text.data[i]);
+          }
+        }
+        return [...rows.values()];
+      });
+      assert.ok(lines.length && lines.every((line) => line.length > 1), JSON.stringify(lines));
+    }
+    for (const index of [3, 4, 7]) {
+      await wall.locator(`[aria-posinset="${index}"] button`).click();
+      const dialog = page.locator("dialog[open]");
+      await dialog.locator(".media-display").waitFor();
+      assert.equal(await dialog.locator(".study-lamp").count(), 0);
+      if (index === 3) {
+        await button("抽出唱片").click();
+        await dialog.locator('.record-disc[data-color="cobalt"]').waitFor();
+        await button("收回唱片").click();
+      }
+      if (index === 4) await dialog.locator('[data-platform="switch"] .case-band').waitFor();
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+    }
+    await button("目录").click();
+    const grid = page.locator(".catalog-window");
+    await grid.locator(".figure-plinth").waitFor();
+    assert.match(await grid.innerText(), /海岸小镇|松间工坊|典藏系列/);
+    const rows = await grid
+      .locator(".shelf-slot button")
+      .evaluateAll((buttons) =>
+        buttons.map((b) => [
+          b.getBoundingClientRect().top,
+          b.querySelector(":scope > strong").getBoundingClientRect().top,
+        ]),
+      );
+    for (const [i, [top, y]] of rows.entries()) {
+      const prev = rows[i - 1];
+      if (prev && Math.abs(prev[0] - top) < 1) assert.ok(Math.abs(prev[1] - y) < 2);
+    }
+    await checkLayout(page);
+    assert.deepEqual(errors, []);
+  });
+}
+
+test("authorized photos retain the medium shell and a full view of display objects", async (t) => {
+  const collection = displaySamples.map((book) => ({ ...book, cover_id: "sample-cover" }));
+  const { page, errors } = await openLibrary(t, 1440, collection);
+  await page.getByRole("button", { name: "目录", exact: true }).click();
+  for (const selector of [
+    ".kit-case",
+    ".media-shell[data-medium=figure]",
+    ".media-shell[data-medium=gacha]",
+    ".media-shell[data-medium=game]",
+    ".media-shell[data-medium=vinyl]",
+  ]) {
+    const container = page.locator(`.catalog-window ${selector}`);
+    await container.scrollIntoViewIfNeeded();
+    const img = container.locator("img.object-photo");
+    await img.waitFor();
+    await img.evaluate((image) => image.decode());
+    if (selector.includes("figure") || selector.includes("kit"))
+      assert.equal(await img.evaluate((image) => getComputedStyle(image).objectFit), "contain");
+  }
+  assert.deepEqual(errors, []);
+});
+
+test("closing a pending public detail ignores a late response without reopening it", async (t) => {
+  const pending = Promise.withResolvers();
+
+  const { page, errors } = await openLibrary(t, 390, displaySamples, {
+    async detail(route, item) {
+      if (item.id === displaySamples[0].id) {
+        await pending.promise;
+      }
+      return route.fulfill({ json: { item: { ...item, signatures: [] } } });
+    },
+  });
+  const wall = page.locator(".study-shelves");
+  await Promise.all([
+    page.waitForRequest(`${origin}/api/public/items/${displaySamples[0].id}`),
+    wall.locator('[aria-posinset="1"] button').click(),
+  ]);
+
+  await page.keyboard.press("Escape");
+  await wall.locator('[aria-posinset="4"] button').click();
+  await page.locator("dialog[open] .media-display").waitFor();
+  pending.resolve();
+  await page.keyboard.press("Escape");
+  await page.locator("dialog[open]").waitFor({ state: "hidden" });
+  assert.deepEqual(errors, []);
+});

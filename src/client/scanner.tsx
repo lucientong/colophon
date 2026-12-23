@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Book } from "../shared/books.ts";
 import { mediaNames } from "../shared/media.ts";
 import { barcode, indexBarcodes, type PendingScan, scanId } from "./barcodes.ts";
-import { statusNames } from "./books.ts";
+import { copyStatus } from "./books.ts";
 import { Camera } from "./camera.tsx";
 import type { Selection } from "./editor.tsx";
 
@@ -133,7 +133,7 @@ export function Scanner({ books, signal, pending: queue, setPending: setQueue, l
                 {copies.map((book) => (
                   <div key={book.id}>
                     <p>
-                      {book.title} · {mediaNames[book.media_type]} · {statusNames[book.status]} #
+                      {book.title} · {mediaNames[book.media_type]} · {copyStatus(book)} #
                       {book.id.slice(-6)}
                     </p>
                     <div className="scan-line">

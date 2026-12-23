@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { rowStart, shelfLayout, shelfWindow } from "../src/client/shelf-layout.ts";
+import {
+  clothShades,
+  mixedShelf,
+  rowStart,
+  shelfLayout,
+  shelfWindow,
+} from "../src/client/shelf-layout.ts";
 
 const books = Array.from({ length: 5000 }, (_, i) => ({
   title: `样本 ${i}`,
@@ -51,4 +57,44 @@ test("only the focused item survives a distant jump, without duplicating visible
   assert.deepEqual(shelfWindow(slots, 500, 503, 4999), [...visible, 4999]);
   assert.deepEqual(shelfWindow([], 0, 3, 1), []);
   assert.deepEqual(shelfWindow(slots.slice(0, 1), 0, 3, 4999), [0]);
+});
+
+test("mixed shelves keep LPs slightly taller than hardbacks at phone and desktop widths", () => {
+  const pair = [
+    { title: "晨雾", media_type: "book" as const },
+    { title: "风声", media_type: "vinyl" as const, metadata: { size: "12 英寸" } },
+  ];
+  for (const [width, pitch] of [
+    [254, 214],
+    [320.5, 250],
+    [896, 288],
+  ] as const) {
+    const slots = mixedShelf(Array.from({ length: 2500 }, () => pair).flat(), width, pitch);
+    const [book, record] = slots;
+    assert.ok(book && record && book.row === record.row);
+    assert.ok(record.width >= book.width / 0.76 && record.width < (book.width / 0.76) * 1.1);
+    for (const [index, slot] of slots.entries()) {
+      assert.ok(slot.left >= 0 && slot.left + slot.width <= width);
+      const previous = slots[index - 1];
+      if (previous?.row === slot.row) assert.ok(previous.left + previous.width < slot.left);
+    }
+    const end = slots.at(-1)?.row ?? -1;
+    assert.equal(shelfWindow(slots, end, end).at(-1), 4999);
+  }
+});
+
+test("adjacent cloth colors differ across repeated titles and window boundaries", () => {
+  const repeated = Array.from({ length: 201 }, () => ({ title: "同名" }));
+  const shades = clothShades(repeated);
+  assert.ok(shades.every((shade, index) => shade !== shades.at(index - 1)));
+  for (const slots of [
+    shelfLayout(repeated, 560, 3),
+    shelfLayout(repeated, 560, 0),
+    mixedShelf(repeated, 560, 288),
+  ]) {
+    assert.deepEqual(
+      slots.map((slot) => slot.shade),
+      shades,
+    );
+  }
 });
