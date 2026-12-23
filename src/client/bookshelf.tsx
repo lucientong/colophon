@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { type Book, type BookStatus, bookStatuses } from "../shared/books.ts";
 import { isKitBacklog, kitStatuses, kitTechniques, mediaNames, progress } from "../shared/media.ts";
 import { createBookSearch } from "../shared/search.ts";
+import type { PendingScan } from "./barcodes.ts";
 import { BatchEditor } from "./batch-editor.tsx";
 import {
   createShelfNotice,
@@ -14,13 +15,19 @@ import {
 } from "./books.ts";
 import { BookEditor, type Selection } from "./editor.tsx";
 import { readOwnerView, remember } from "./preferences.ts";
+import { Scanner } from "./scanner.tsx";
 import study from "./study.svg";
 import "./books.css";
 
 const OwnerShowcase = lazy(() => import("./owner-showcase.tsx"));
 const batchSize = 40;
 type Filter = BookStatus | "all";
-type Index = { regions: string[]; tags: string[]; search: ReturnType<typeof createBookSearch> };
+type Index = {
+  books: Book[];
+  regions: string[];
+  tags: string[];
+  search: ReturnType<typeof createBookSearch>;
+};
 
 type EntryProps = { book: Book; select: (selection: Selection) => void };
 
@@ -178,6 +185,11 @@ export default function Bookshelf({
   const searchField = useRef<HTMLInputElement>(null);
   const [limit, setLimit] = useState(batchSize);
   const [filter, setFilter] = useState<Filter>("all");
+  const scanOpener = useRef<HTMLButtonElement>(null);
+  const [scanning, setScanning] = useState(() =>
+    /^\/admin\/scan\/?$/.test(window.location.pathname),
+  );
+  const [pending, setPending] = useState<PendingScan[]>([]);
   const [selection, select] = useState<Selection>();
   const [message, setMessage] = useState("");
   const [{ announce, cancel }] = useState(() => createShelfNotice(setMessage));
@@ -210,6 +222,7 @@ export default function Bookshelf({
         if (!ignore) {
           const books = indexBooks(result.items);
           setIndex({
+            books,
             search: createBookSearch(books),
             regions: [
               ...new Set(books.flatMap((book) => (book.region ? [book.region] : []))),
@@ -241,6 +254,10 @@ export default function Bookshelf({
   }
 
   function saved(book: Book | null, visibility?: Book["visibility"]) {
+    if (book && selection && "scan" in selection && selection.scan) {
+      const key = selection.scan.key;
+      setPending((items) => items.filter((item) => item.key !== key));
+    }
     setFilter("all");
     if (!book) announce("已删除这件藏品");
     else if (visibility === "public") announce(`已公开《${book.title}》`);
@@ -343,6 +360,26 @@ export default function Bookshelf({
       </div>
       <div className="book-title">
         <h1>我的收藏</h1>
+        <button
+          ref={scanOpener}
+          className="scan-open"
+          type="button"
+          disabled={!results}
+          onClick={() => setScanning(true)}
+        >
+          <svg
+            aria-hidden="true"
+            width="19"
+            height="19"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+          >
+            <path d="M1 6V2h4m10 0h4v4M1 14v4h4m10 0h4v-4M5 6v8m3-8v8m4-8v8m3-8v8" />
+          </svg>
+          扫码{pending.length ? ` (${pending.length})` : ""}
+        </button>
         <button
           type="button"
           disabled={!results}
@@ -627,6 +664,21 @@ export default function Bookshelf({
             )}
           </>
         ))}
+      {scanning && index && !selection && (
+        <Scanner
+          signal={session.signal}
+          books={index.books}
+          pending={pending}
+          setPending={setPending}
+          leave={(next) => {
+            if (!next) {
+              setScanning(false);
+              requestAnimationFrame(() => scanOpener.current?.focus());
+            }
+            select(next);
+          }}
+        />
+      )}
       {selection && (
         <BookEditor
           key={selection.mode}

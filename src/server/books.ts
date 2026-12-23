@@ -210,7 +210,11 @@ function hasKitProgress(metadata: Metadata) {
   return metadata.build_status != null || !!metadata.techniques?.length;
 }
 
+const scanKey = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 books.post("/items", limit, async (c) => {
+  const key = c.req.header("Idempotency-Key");
+  if (key !== undefined && !scanKey.test(key)) return c.json({ error: "invalid_input" }, 400);
   const data = await input(c);
   if (!data?.values) return c.json({ error: "invalid_input" }, 400);
   const db = c.env.DB;
@@ -227,22 +231,29 @@ books.post("/items", limit, async (c) => {
   if (metadata.build_status === null) delete metadata.build_status;
   data.values.extra_metadata = JSON.stringify({ ...metadata, aliases: data.aliases ?? undefined });
   data.values.media_type = data.media;
+  if (key) data.values.source_ref = `scan:${key.toLowerCase()}`;
+  // A replay inserts no row. Scope all dependent writes to the fresh server ID,
+  // never the existing item that owns the key.
+  const conflict = key ? "ON CONFLICT(source_ref) DO NOTHING RETURNING id" : "";
   const keys = Object.keys(data.values);
   const batch = [
     db
       .prepare(`INSERT INTO items (id,${keys.join(",")})
-      VALUES (?,${keys.map(() => "?").join(",")})`)
+      VALUES (?,${keys.map(() => "?").join(",")}) ${conflict}`)
       .bind(id, ...Object.values(data.values)),
   ];
-  if (data.tags) batch.push(...replaceTags(db, data.tags, "SELECT ? AS id", [id]));
+  if (data.tags) batch.push(...replaceTags(db, data.tags, "SELECT id FROM items WHERE id=?", [id]));
   if (data.signer)
     batch.push(
       db
-        .prepare("INSERT INTO signatures (id,item_id,signer_name) VALUES (?,?,?)")
-        .bind(`manual:${id}`, id, data.signer),
+        .prepare(
+          "INSERT INTO signatures (id,item_id,signer_name) SELECT ?,id,? FROM items WHERE id=?",
+        )
+        .bind(`manual:${id}`, data.signer, id),
     );
   batch.push(detail(db, id));
   const result = await db.batch(batch);
+  if (key && result[0]?.results.length === 0) return c.json({ error: "scan_replayed" }, 409);
   return c.json({ item: book(result.at(-1)?.results[0]) }, 201);
 });
 

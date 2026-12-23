@@ -117,7 +117,12 @@ const home = createRoute({
 });
 
 const admin = createRoute({ getParentRoute: () => rootRoute, path: "/admin", component: Admin });
-const router = createRouter({ routeTree: rootRoute.addChildren([home, admin]) });
+const scan = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/scan",
+  component: Admin,
+});
+const router = createRouter({ routeTree: rootRoute.addChildren([home, admin, scan]) });
 
 declare module "@tanstack/react-router" {
   interface Register {

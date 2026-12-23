@@ -101,7 +101,13 @@ export function copyBook(book: Book): BookInput {
 
 export async function requestBooks(
   session: Session,
-  options?: { batch?: boolean; method: "PATCH" | "DELETE" | "POST"; id?: string; body: object },
+  options?: {
+    batch?: boolean;
+    method: "PATCH" | "DELETE" | "POST";
+    scanId?: string;
+    id?: string;
+    body: object;
+  },
 ) {
   const url = !options
     ? "/api/admin/index"
@@ -114,7 +120,16 @@ export async function requestBooks(
     signal: AbortSignal.any([session.signal, AbortSignal.timeout(15000)]),
     ...(options && {
       method: options.method,
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": session.csrfToken },
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": session.csrfToken,
+        ...(options.method === "POST" &&
+          !options.id &&
+          !options.batch &&
+          options.scanId && {
+            "Idempotency-Key": options.scanId,
+          }),
+      },
       body: JSON.stringify(options.body),
     }),
   });

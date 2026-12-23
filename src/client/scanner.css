@@ -1,0 +1,79 @@
+.book-title {
+  flex-wrap: wrap;
+}
+.scan-open {
+  margin-left: auto;
+  gap: 0.35rem;
+  margin-right: 0.4rem;
+}
+.scanner[open] {
+  display: flex;
+  flex-direction: column;
+  max-height: 92dvh;
+}
+.scanner form,
+.scan-line {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.book-editor.scanner form {
+  flex-direction: row;
+  margin-top: 0.8rem;
+}
+.scan-line button,
+.scanner :where(form) button {
+  flex-shrink: 0;
+}
+.scanner p,
+.scan-line span,
+.scan-lookup p {
+  color: var(--soft);
+  font-size: 14px;
+}
+.scan-lookup button,
+.scan-line button:first-child {
+  color: var(--accent);
+  padding-left: 0;
+}
+.scan-line button:last-child {
+  margin-left: auto;
+}
+.scan-preview {
+  width: 100%;
+  max-height: 26dvh;
+  aspect-ratio: 3;
+  object-fit: cover;
+  display: block;
+  margin-top: 0.6rem;
+  background: #19231f;
+  border-radius: 5px;
+}
+.scanner h3 {
+  margin: 0.6rem 0;
+  font: 600 18px var(--serif);
+}
+.scanner ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.scanner li,
+.scan-lookup {
+  border-top: 1px solid var(--rule);
+  padding: 0.5rem 0;
+}
+.scan-line strong {
+  font-variant-numeric: tabular-nums;
+}
+.scanner li p {
+  margin-block: 0.4rem;
+}
+@media (max-width: 370px) {
+  .scan-open svg {
+    display: none;
+  }
+  .scan-open {
+    margin-right: 0;
+  }
+}

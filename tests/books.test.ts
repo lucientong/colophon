@@ -714,3 +714,73 @@ test("the maximum batch publishes and withdraws all 100 items", async () => {
     );
   }
 });
+
+const scanFields = {
+  title: "雾港",
+  identifier_value: "9780306406157",
+  tags: ["雾"],
+  signer_name: "甲",
+};
+
+function confirmScan(key: string, fields: Record<string, unknown> = {}) {
+  return books.request(
+    "/items",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+      body: JSON.stringify({ ...scanFields, ...fields }),
+    },
+    { DB },
+  );
+}
+
+test("lost scan response can be retried without touching the first copy or its metadata", async () => {
+  const key = crypto.randomUUID();
+  assert.equal((await confirmScan(key)).status, 201);
+  const before = await (await request("GET", "/items")).json();
+  assert.equal(before.items.length, 1);
+  assert.equal("source_ref" in before.items[0], false);
+  assert.equal(db.prepare("SELECT source_ref FROM items").get()?.source_ref, `scan:${key}`);
+  for (const response of [
+    await confirmScan(key),
+    await confirmScan(key.toUpperCase(), { title: "新名", tags: ["新标签"], signer_name: "乙" }),
+  ]) {
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { error: "scan_replayed" });
+  }
+  assert.deepEqual(await (await request("GET", "/items")).json(), before);
+  assert.equal(db.prepare("SELECT count(*) n FROM tags").get()?.n, 1);
+  assert.equal(db.prepare("SELECT count(*) n FROM signatures").get()?.n, 1);
+  assert.equal((await confirmScan(crypto.randomUUID())).status, 201);
+  await add(scanFields);
+  await add(scanFields);
+  assert.equal(db.prepare("SELECT count(*) n FROM items").get()?.n, 4);
+  assert.equal(db.prepare("SELECT count(*) n FROM items WHERE source_ref IS NULL").get()?.n, 2);
+});
+
+test("scan confirmation rejects malformed keys and client-supplied source references", async () => {
+  for (const key of [
+    "",
+    "scan:abc",
+    "00000000-0000-1000-8000-000000000000",
+    "00000000-0000-4000-7000-000000000000",
+    `${crypto.randomUUID()}, ${crypto.randomUUID()}`,
+  ]) {
+    assert.equal((await confirmScan(key)).status, 400);
+  }
+  assert.equal((await confirmScan(crypto.randomUUID(), { source_ref: "other" })).status, 400);
+  assert.equal(db.prepare("SELECT count(*) n FROM items").get()?.n, 0);
+});
+
+test("failed dependent write rolls back the key and is never reported as a replay", async (t) => {
+  const key = crypto.randomUUID();
+  db.exec(
+    "CREATE TRIGGER fail_signature BEFORE INSERT ON signatures BEGIN SELECT RAISE(ABORT,'test failure'); END",
+  );
+  t.mock.method(console, "error", () => {});
+  assert.equal((await confirmScan(key)).status, 500);
+  assert.equal(db.prepare("SELECT count(*) n FROM items").get()?.n, 0);
+  assert.equal(db.prepare("SELECT count(*) n FROM tags").get()?.n, 0);
+  db.exec("DROP TRIGGER fail_signature");
+  assert.equal((await confirmScan(key)).status, 201);
+});
