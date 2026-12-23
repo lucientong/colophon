@@ -17,6 +17,7 @@ import { ImageManager } from "./image-manager.tsx";
 import { Lookup } from "./lookup.tsx";
 import { MediaFields, readMetadata } from "./media-fields.tsx";
 import { PublishPreview } from "./publish-preview.tsx";
+import type { SlotStart } from "./shelf-slots.tsx";
 import { SignatureEditor } from "./signature-editor.tsx";
 
 export type Selection =
@@ -30,6 +31,7 @@ type Props = {
   onExpire: () => void;
   onClose: () => void;
   onImages: (book: Book) => void;
+  onSlots: (start: SlotStart) => void;
   onCopy: (book: Book) => void;
   onRefresh: () => void;
   onSaved: (book: Book | null, visibility?: Book["visibility"]) => void;
@@ -45,7 +47,7 @@ const labels = {
   language: "语言",
   publisher_or_label: "出版社",
   edition_note: "版次说明",
-  shelf_location: "存放位置",
+  shelf_location: "存放位置（手填）",
   notes: "私人备注",
   signer_name: "签名人",
 };
@@ -56,6 +58,7 @@ export function BookEditor({
   onExpire,
   onClose,
   onImages,
+  onSlots,
   onCopy,
   onRefresh,
   onSaved,
@@ -391,7 +394,47 @@ export function BookEditor({
               </button>
             )}
           </div>
-          {current && !readOnly && changed && <p>请先保存修改，再管理图片、签名档案或转为公开。</p>}
+          {current && !readOnly && changed && (
+            <p>请先保存修改，再管理格位、图片、签名档案或转为公开。</p>
+          )}
+          {current && (
+            <div className="slot-link">
+              <strong>
+                {current.shelf_slot_id
+                  ? `格位 · ${current.shelf_slot_code}　${current.shelf_slot_name}`
+                  : "尚未分配格位"}
+              </strong>
+              <div className="slot-actions">
+                {current.shelf_slot_id && (
+                  <button
+                    type="button"
+                    disabled={changed || busy || stale}
+                    onClick={() =>
+                      onSlots({ page: "detail", id: current.shelf_slot_id, book: current })
+                    }
+                  >
+                    查看所在格位
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={changed || busy || stale}
+                  onClick={() => onSlots({ page: "move", book: current })}
+                >
+                  {current.shelf_slot_id ? "移动格位" : "分配格位"}
+                </button>
+                {current.shelf_slot_id && (
+                  <button
+                    type="button"
+                    disabled={changed || busy || stale}
+                    onClick={() => onSlots({ page: "unbind", book: current })}
+                  >
+                    解绑格位
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           {readOnly && <p>转为私密后，访客将无法再次查看该藏品。</p>}
           {scan && <p>扫码 · {scan.value}，请核对媒介和版本后保存。</p>}
           {scan?.kind.startsWith("ISBN") && isBook && (

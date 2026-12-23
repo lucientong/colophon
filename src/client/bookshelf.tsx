@@ -16,6 +16,7 @@ import {
 import { BookEditor, type Selection } from "./editor.tsx";
 import { readOwnerView, remember } from "./preferences.ts";
 import { Scanner } from "./scanner.tsx";
+import { ShelfSlots, type SlotStart } from "./shelf-slots.tsx";
 import study from "./study.svg";
 import "./books.css";
 
@@ -131,8 +132,19 @@ function BookRow({ book, select }: EntryProps) {
               .join(" · ")}
           </span>
           <span>
-            {[book.region, book.edition_note, book.shelf_location].filter(Boolean).join(" · ")}
+            {[
+              book.region,
+              book.edition_note,
+              book.shelf_location && `手填 · ${book.shelf_location}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
+          {book.shelf_slot_id && (
+            <span>
+              格位 · {book.shelf_slot_code}　{book.shelf_slot_name}
+            </span>
+          )}
           {book.identifier_value && <span className="book-code">{book.identifier_value}</span>}
           <span className="copy-label">
             <span>#{book.id.slice(-6)}</span>
@@ -190,6 +202,7 @@ export default function Bookshelf({
     /^\/admin\/scan\/?$/.test(window.location.pathname),
   );
   const [pending, setPending] = useState<PendingScan[]>([]);
+  const [slots, setSlots] = useState<SlotStart>();
   const [selection, select] = useState<Selection>();
   const [message, setMessage] = useState("");
   const [{ announce, cancel }] = useState(() => createShelfNotice(setMessage));
@@ -353,6 +366,9 @@ export default function Bookshelf({
               {mode === "catalog" ? "目录" : "书房"}
             </button>
           ))}
+          <button type="button" disabled={!results} onClick={() => setSlots({ page: "list" })}>
+            格位
+          </button>
         </fieldset>
         <button type="button" onClick={signOut}>
           退出登录
@@ -664,7 +680,7 @@ export default function Bookshelf({
             )}
           </>
         ))}
-      {scanning && index && !selection && (
+      {scanning && index && !slots && !selection && (
         <Scanner
           signal={session.signal}
           books={index.books}
@@ -679,6 +695,23 @@ export default function Bookshelf({
           }}
         />
       )}
+      {slots && (
+        <ShelfSlots
+          start={slots}
+          books={index?.books}
+          failed={failed}
+          session={session}
+          onExpire={onExpire}
+          refreshBooks={() => {
+            setIndex(undefined);
+            setFailed(false);
+          }}
+          close={(book) => {
+            setSlots(undefined);
+            if (book) select({ mode: "edit", book });
+          }}
+        />
+      )}
       {selection && (
         <BookEditor
           key={selection.mode}
@@ -686,6 +719,10 @@ export default function Bookshelf({
           session={session}
           onExpire={onExpire}
           onClose={() => select(undefined)}
+          onSlots={(start) => {
+            select(undefined);
+            setSlots(start);
+          }}
           onCopy={(book) => select({ mode: "copy", book })}
           onRefresh={refresh}
           onImages={(book) => {

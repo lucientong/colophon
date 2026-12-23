@@ -44,7 +44,7 @@ export function BatchEditor({ visibility, books, session, onExpire, close, refre
       const value = String(fields.get("location") ?? "").trim();
       const names = parseTags(String(fields.get("tags") ?? ""));
       const changes = [
-        location && `位置改为 ${value || "空"}`,
+        location && `手填位置改为 ${value || "空"}`,
         tags && `标签替换为 ${names.join("、") || "空"}`,
       ].filter(Boolean);
       if (!window.confirm(`确认将 ${selected.length} 条记录的${changes.join("，")}？`)) return;
@@ -165,14 +165,14 @@ export function BatchEditor({ visibility, books, session, onExpire, close, refre
                         checked={location}
                         onChange={(e) => setLocation(e.target.checked)}
                       />
-                      修改位置
+                      修改手填位置
                     </label>
                     {location && (
                       <input
-                        aria-label="新位置"
+                        aria-label="新手填位置"
                         name="location"
                         maxLength={300}
-                        placeholder="新位置"
+                        placeholder="新手填位置"
                       />
                     )}
                     <label className="media-check">
@@ -206,7 +206,12 @@ export function BatchEditor({ visibility, books, session, onExpire, close, refre
                       {book.title} · {mediaNames[book.media_type]} #{book.id.slice(-6)}
                       <br />
                       <small>
-                        {[book.region, book.edition_note, book.shelf_location, ...(book.tags ?? [])]
+                        {[
+                          book.region,
+                          book.edition_note,
+                          book.shelf_location && `手填 · ${book.shelf_location}`,
+                          ...(book.tags ?? []),
+                        ]
                           .filter(Boolean)
                           .join(" · ")}
                       </small>
