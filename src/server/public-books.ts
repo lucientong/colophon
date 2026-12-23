@@ -2,6 +2,7 @@ import { type Context, Hono } from "hono";
 import type { Media } from "../shared/media.ts";
 import { publicMetadata, publicTextKeys } from "../shared/public-media.ts";
 import type { BookEnv } from "./books.ts";
+import { cover, fullSignature, vaultImage } from "./grants.ts";
 
 type Env = {
   Bindings: BookEnv["Bindings"] & {
@@ -10,10 +11,6 @@ type Env = {
 };
 export const publicBooks = new Hono<Env>();
 
-// Only grant independent cover photos. Old imports may have linked one to
-// a signature. Never serve it as an ordinary cover, even if both flags are set.
-const cover =
-  "p.image_type='cover' AND NOT EXISTS (SELECT 1 FROM signatures linked WHERE linked.image_id=p.id)";
 // Read only display attributes from the archive, never variants, notes, tags or import IDs.
 // SQLite -> preserves JSON booleans, unlike json_extract.
 const attributes = Object.entries(publicTextKeys).flatMap(([media, keys]) => {
@@ -52,16 +49,30 @@ publicBooks.get("/index", list);
 publicBooks.get("/items/:id", async (c) => {
   if (!c.env?.DB) return c.json({ error: "unavailable" }, 503);
   const { results } = await c.env.DB.prepare(`SELECT ${fields},
-    (SELECT json_group_array(s.signer_name) FROM public_signatures s
-      WHERE s.item_id=i.id) AS signer_names
+    (SELECT json_group_array(json_object('id',p.id,'image_type',p.image_type) ORDER BY p.sort_order,p.id)
+      FROM public_images p WHERE p.item_id=i.id AND ${vaultImage}) AS images_json,
+    (SELECT json_group_array(CASE WHEN ${fullSignature}
+      THEN json_object('signer_name',s.signer_name,'signed_date',s.signed_date,
+        'signed_location',s.signed_location,'inscription',s.inscription,'story_note',s.story_note,
+        'image_id',(SELECT p.id FROM public_images p WHERE p.id=s.image_id
+          AND p.item_id=i.id AND p.image_type='signature' AND ${vaultImage}))
+      ELSE json_object('signer_name',s.signer_name) END)
+      FROM public_signatures s WHERE s.item_id=i.id) AS signatures_json
     ${source} WHERE i.id=?`)
     .bind(c.req.param("id"))
     .all();
   if (!results.length) return c.json({ error: "not_found" }, 404);
-  const { signer_names, ...row } = results[0] as { signer_names: string; has_signed: number };
-  const names: string[] = JSON.parse(signer_names);
-  const signatures = names.map((signer_name) => ({ signer_name }));
-  return c.json({ item: { ...summary(row), signatures } });
+  const { signatures_json, images_json, ...row } = results[0] as {
+    signatures_json: string;
+    images_json: string;
+    has_signed: number;
+  };
+  const images = JSON.parse(images_json);
+  const entries: Record<string, string | null>[] = JSON.parse(signatures_json);
+  const signatures = entries.map((entry) =>
+    Object.fromEntries(Object.entries(entry).filter(([, value]) => value?.trim())),
+  );
+  return c.json({ item: { ...summary(row), signatures, ...(images.length ? { images } : {}) } });
 });
 
 publicBooks.get("/images/:id", async (c) => {
@@ -70,7 +81,8 @@ publicBooks.get("/images/:id", async (c) => {
   if (!c.env?.DB || !c.env.PHOTOS || (size !== "thumb" && size !== "full")) return missing();
   const { results } = await c.env.DB.prepare(`SELECT src.r2_key,src.thumb_r2_key
  FROM public_images p JOIN item_images src ON p.id=src.id
- WHERE p.id=? AND ${cover}`)
+ JOIN items a ON a.id=p.item_id
+ WHERE p.id=? AND (${cover} OR ${vaultImage})`)
     .bind(c.req.param("id"))
     .all();
   const row = results[0] as { r2_key: string; thumb_r2_key: string } | undefined;

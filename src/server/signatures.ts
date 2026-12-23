@@ -151,7 +151,7 @@ async function archive(c: Context<BookEnv>, id: string, recordId?: string) {
     | { revision: number; visibility: string }
     | undefined;
   if (!item) return c.json({ error: "not_found" }, 404);
-  if (item.visibility !== "private") return c.json({ error: "public_item" }, 409);
+  if (write && item.visibility !== "private") return c.json({ error: "public_item" }, 409);
   if (write && !result[1]?.results.length) return c.json({ error: "archive_conflict" }, 409);
   return c.json({
     revision: item.revision,

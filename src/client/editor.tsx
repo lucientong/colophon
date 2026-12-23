@@ -10,6 +10,7 @@ import {
   statusNames,
   visibilityPatch,
 } from "./books.ts";
+import { GrantEditor } from "./grant-editor.tsx";
 import { ImageManager } from "./image-manager.tsx";
 import { MediaFields, readMetadata } from "./media-fields.tsx";
 import { PublishPreview } from "./publish-preview.tsx";
@@ -54,6 +55,7 @@ export function BookEditor({
   onSaved,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [grants, setGrants] = useState(false);
   const [photos, setPhotos] = useState(false);
   const [archive, setArchive] = useState(false);
   const [preview, setPreview] = useState(false);
@@ -183,6 +185,24 @@ export function BookEditor({
   }
 
   function content() {
+    if (grants && current && readOnly)
+      return (
+        <GrantEditor
+          book={current}
+          session={session}
+          busy={busy}
+          setBusy={setBusy}
+          setChanged={setChanged}
+          onExpire={onExpire}
+          onBack={() => {
+            if (!canLeave()) return;
+            setChanged(false);
+            setGrants(false);
+          }}
+          onRefresh={onRefresh}
+          onSaved={onSaved}
+        />
+      );
     if (photos && current && !readOnly)
       return (
         <ImageManager
@@ -289,6 +309,16 @@ export function BookEditor({
               {current && `#${current.id.slice(-6)}　`}
               {readOnly ? "已公开，转为私密后可编辑。" : "私密收藏，仅馆主可见。"}
             </p>
+            {readOnly && (
+              <button
+                type="button"
+                className="primary"
+                disabled={busy || stale}
+                onClick={() => setGrants(true)}
+              >
+                管理公开内容
+              </button>
+            )}
             {canPublish && (
               <button
                 className="primary"

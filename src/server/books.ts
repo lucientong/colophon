@@ -3,6 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { type Book, bookStatuses, bookTextLimits, parseIdentifier } from "../shared/books.ts";
 import { isMedia, type Media, type Metadata, metadataFor, validTags } from "../shared/media.ts";
 import { editBatch, replaceGrants, replaceTags } from "./batch.ts";
+import { clearConsent, getGrants, grantInput, grantUpdates } from "./grants.ts";
 
 type Value = string | number | null;
 type Result = { results: unknown[] };
@@ -245,6 +246,21 @@ books.post("/items", limit, async (c) => {
   return c.json({ item: book(result.at(-1)?.results[0]) }, 201);
 });
 
+books.get("/items/:id/grants", getGrants);
+books.patch("/items/:id/grants", limit, async (c) => {
+  const data = await grantInput(c);
+  if (!data) return c.json({ error: "invalid_input" }, 400);
+  const db = c.env.DB;
+  const id = c.req.param("id");
+  const result = await db.batch([...grantUpdates(db, id, data), detail(db, id)]);
+  const row = result.at(-1)?.results[0] as Row | undefined;
+  if (!row) return c.json({ error: "not_found" }, 404);
+  if (result.at(-2)?.results.length) return c.json({ item: book(row) });
+  if (row.visibility !== "public") return c.json({ error: "private_item" }, 409);
+  if (row.revision !== data.revision) return c.json({ error: "revision_conflict" }, 409);
+  return c.json({ error: "grant_conflict" }, 409);
+});
+
 type ItemContext = Context<BookEnv, "/items/:id">;
 
 async function changeVisibility(
@@ -284,7 +300,7 @@ async function changeVisibility(
   }
   batch.push(
     db
-      .prepare(`UPDATE items AS i SET visibility=?, revision=revision+1, updated_at=CURRENT_TIMESTAMP
+      .prepare(`UPDATE items AS i SET visibility=?, ${clearConsent}, revision=revision+1, updated_at=CURRENT_TIMESTAMP
     WHERE ${guard} RETURNING id`)
       .bind(visibility, ...params),
     detail(db, id),

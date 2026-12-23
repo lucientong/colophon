@@ -39,6 +39,7 @@ test("built Worker handles protected navigations before SPA fallback", async (t)
     ["/api/admin/items", 403],
     ["/api/admin/items/example", 403],
     ["/api/admin/items/example/images", 403],
+    ["/api/admin/items/example/grants", 403],
   ]) {
     const response = await new Promise((resolve, reject) => {
       get(
