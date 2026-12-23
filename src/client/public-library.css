@@ -1,8 +1,9 @@
 main:has(.library) {
   display: block;
+  align-content: start;
   text-align: left;
   min-width: 0;
-  padding-block: 1.4rem 3rem;
+  padding-block: 0.8rem 3rem;
 }
 .library {
   width: min(100%, 968px);
@@ -17,7 +18,7 @@ main:has(.library) {
 }
 .library-heading {
   justify-content: space-between;
-  margin-bottom: 1.5rem;
+  margin-bottom: 0.75rem;
 }
 .library-heading h1 {
   margin-bottom: 0.35rem;
@@ -269,7 +270,7 @@ main:has(.library) {
   margin-top: 1.5rem;
 }
 .library-results {
-  margin-top: 1.2rem;
+  margin-top: 0.75rem;
 }
 .library-modes {
   display: flex;
@@ -287,8 +288,21 @@ main:has(.library) {
 }
 .library li button[aria-current="true"] > strong {
   color: var(--accent);
-  text-decoration: underline;
-  text-underline-offset: 0.35em;
+}
+.library li button[aria-current="true"] > strong::before {
+  content: "";
+  display: inline-block;
+  width: 0.36em;
+  height: 0.36em;
+  border-radius: 1px;
+  margin-right: 0.42em;
+  vertical-align: 0.15em;
+  background: #c14b31;
+  transform: rotate(-6deg);
+}
+.library :where(li) button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 5px;
 }
 @media (max-width: 430px) {
   .library-heading p {
@@ -299,7 +313,7 @@ main:has(.library) {
   display: flex;
   flex-wrap: wrap;
   gap: 0.2rem;
-  margin-top: 0.65rem;
+  margin-top: 0.4rem;
 }
 .library .library-media button {
   padding-inline: clamp(0.35rem, 1vw, 1rem);
@@ -330,9 +344,6 @@ main:has(.library) {
   width: 100%;
   container-type: inline-size;
 }
-.library li .public-art {
-  align-items: center;
-}
 .photo-cover.library-cover {
   object-fit: contain;
   background: #202621;
@@ -343,7 +354,7 @@ main:has(.library) {
   aspect-ratio: 4 / 5;
   box-sizing: border-box;
   border: 6px ridge #916743;
-  box-shadow: 0 3px 10px #24100675;
+  box-shadow: 1px 4px 12px #24100636;
   display: flex;
   background: #232720;
 }

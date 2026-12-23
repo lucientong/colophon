@@ -144,16 +144,15 @@
 .record-sleeve {
   position: absolute;
   inset: 0;
-  pointer-events: none;
+  pointer-events: auto;
   padding: 0;
   width: 100%;
 }
 .record-jacket {
-  width: min(55cqw, 62cqh);
+  width: min(64cqw, 62cqh);
   aspect-ratio: 1;
-  pointer-events: auto;
   bottom: 20%;
-  transform: translateX(-50%) perspective(900px) rotateY(6deg);
+  transform: translateX(-50%);
 }
 .record-front,
 .record-disc {
@@ -220,16 +219,21 @@
   white-space: nowrap;
 }
 .record-sleeve[aria-pressed="true"] .record-jacket {
-  transform: translateX(-80%) perspective(900px) rotateY(6deg);
+  /* Leave room for the full disc beside its sleeve. */
+  width: min(45cqw, 62cqh);
+  transform: translateX(-101%);
 }
 .record-sleeve[aria-pressed="true"] .record-disc {
-  translate: 65% 0;
-  rotate: 630deg;
+  /* The disc is inset by 2% on each side. Move its centre by 102% of the sleeve. */
+  translate: 106.25% 0;
+  rotate: 360deg;
 }
 .record-action {
   position: absolute;
   bottom: 2%;
-  pointer-events: auto;
+  left: 50%;
+  translate: -50% 0;
+  white-space: nowrap;
   border-radius: 4px;
   padding: 0 1.2em;
   display: flex;
@@ -246,14 +250,10 @@
   .record-jacket,
   .record-disc {
     transition:
+      width 0.62s ease,
       transform 0.62s ease,
       translate 0.62s ease,
       rotate 0.7s ease-out;
-  }
-  .record-sleeve[aria-pressed="true"] .record-disc {
-    transition:
-      translate 0.62s ease,
-      rotate 3.1s cubic-bezier(0.13, 0.45, 0.34, 1);
   }
 }
 .object-caption {

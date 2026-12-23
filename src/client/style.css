@@ -79,19 +79,21 @@ main a {
   align-items: center;
 }
 .theme svg {
-  position: absolute;
   pointer-events: none;
+  flex: none;
 }
 .theme select {
   appearance: none;
   min-height: 44px;
   background: transparent;
   border: none;
-  padding: 0 0 0 21px;
+  padding: 0;
+  margin: 0 0 0 5px;
+  width: 2.2em;
+  text-align: center;
   color: inherit;
-  font:
-    14px system-ui,
-    sans-serif;
+  font: inherit;
+  font-size: 14px;
   cursor: pointer;
 }
 main {
