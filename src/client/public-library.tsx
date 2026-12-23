@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { isMedia, type Media, mediaNames } from "../shared/media.ts";
+import { type Media, mediaNames } from "../shared/media.ts";
 import { EditionSpread } from "./edition-spread.tsx";
 import { BookWall, Desk, EmptyStudy } from "./exhibition.tsx";
 import { exhibitionState } from "./exhibition-state.ts";
@@ -9,6 +9,7 @@ import {
   loadPublicDetail,
   type PublicBook,
   type PublicDetail,
+  publicMedia,
 } from "./public-books.ts";
 import { BookCover, PublicCover, usePublicImage } from "./public-cover.tsx";
 import { MediaDisplay } from "./public-media-display.tsx";
@@ -175,7 +176,7 @@ export function PublicLibrary() {
   const pending = useRef<AbortController | null>(null);
   const [notice, setNotice] = useState("");
   const [selected, setSelected] = useState<PublicBook>();
-  const [media, setMedia] = useState<Media>();
+  const [requestedMedia, setMedia] = useState<Media>();
   const [query, setQuery] = useState("");
   const [signed, setSigned] = useState(false);
   const [limit, setLimit] = useState(batch);
@@ -221,6 +222,8 @@ export function PublicLibrary() {
     };
   }, [refresh]);
 
+  const available = useMemo(() => publicMedia(books ?? []), [books]);
+  const media = requestedMedia && available.includes(requestedMedia) ? requestedMedia : undefined;
   const matches = useMemo(
     () => books && filterPublicBooks(books, query, signed, media),
     [books, query, signed, media],
@@ -259,7 +262,7 @@ export function PublicLibrary() {
     );
   }
 
-  const mixed = books.some((book) => book.media_type && book.media_type !== "book");
+  const mixed = available.some((key) => key !== "book");
   const unit = mixed ? "件" : "本";
   const View = scene === "wall" ? BookWall : Desk;
   return (
@@ -299,7 +302,13 @@ export function PublicLibrary() {
             ref={input}
             autoComplete="off"
             aria-label={mixed ? "搜索公开馆藏" : "搜索公开藏书"}
-            placeholder={mixed ? "名称、创作者、平台、角色" : "书名、作者、出版社"}
+            placeholder={
+              available.includes("model_kit") && (!media || media === "model_kit")
+                ? "名称、机体、等级"
+                : mixed
+                  ? "名称、创作者、平台、角色"
+                  : "书名、作者、出版社"
+            }
             value={query}
             onChange={(e) => changeQuery(e.target.value)}
           />
@@ -342,7 +351,7 @@ export function PublicLibrary() {
           仅亲签
         </button>
       </search>
-      {(mixed || media) && (
+      {mixed && (
         <div className="library-media">
           <button
             type="button"
@@ -354,21 +363,19 @@ export function PublicLibrary() {
           >
             全部
           </button>
-          {Object.keys(mediaNames)
-            .filter(isMedia)
-            .map((key) => (
-              <button
-                type="button"
-                key={key}
-                aria-pressed={media === key}
-                onClick={() => {
-                  setMedia(key);
-                  changeQuery(query);
-                }}
-              >
-                {mediaNames[key]}
-              </button>
-            ))}
+          {available.map((key) => (
+            <button
+              type="button"
+              key={key}
+              aria-pressed={media === key}
+              onClick={() => {
+                setMedia(key);
+                changeQuery(query);
+              }}
+            >
+              {mediaNames[key]}
+            </button>
+          ))}
         </div>
       )}
       <div className="library-status" role="status">
@@ -400,7 +407,9 @@ export function PublicLibrary() {
                   <span className="library-byline">
                     {[
                       mixed && mediaNames[book.media_type ?? "book"],
-                      book.creator,
+                      book.media_type === "model_kit"
+                        ? [book.metadata?.grade, book.metadata?.scale].filter(Boolean).join(" ")
+                        : book.creator,
                       book.edition_note || book.release_year,
                     ]
                       .filter(Boolean)

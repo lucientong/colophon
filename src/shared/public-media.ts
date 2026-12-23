@@ -7,6 +7,7 @@ export const publicTextKeys: Record<Media, readonly TextKey[]> = {
   vinyl: ["rpm", "size", "color"],
   game: ["platform", "format"],
   figure: ["ip", "character", "manufacturer", "line", "scale"],
+  model_kit: ["series", "subject", "manufacturer", "grade", "scale"],
   gacha: ["ip", "wave"],
   other: [],
 };

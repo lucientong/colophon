@@ -30,6 +30,36 @@ export function Artwork({ book, imageUrl }: Props) {
         onError={() => setFailed(imageUrl)}
       />
     );
+  if (book.media_type === "model_kit")
+    return (
+      <span className="kit-plan">
+        <small>{book.metadata?.series || "SCALE MODEL"}</small>
+        <svg
+          viewBox="0 0 208 104"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="4" y="4" width="200" height="96" rx="6" strokeWidth="4" />
+          <path d="M104 4v96M4 56h200M42 4v14m24 24v14m-62 20h15m71 0h14m28-72v14m40 0V4m-40 38v14m40 0V42m-40 24V56m40 0v10m-40 20v14m40 0V86" />
+          <g fill="#ccaa6d" fillOpacity=".19">
+            <path d="M18 18h70v13L70 42H34L18 30ZM19 68h71v19H19Z" />
+            <circle cx="132" cy="30" r="12" />
+            <circle cx="172" cy="30" r="12" />
+            <path d="M120 66h24v20h-24Zm40 0h24v20h-24Z" />
+          </g>
+          <path
+            d="M26 25h54l-12 10H38ZM28 74h52m-52 6h52m46-7h12m-12 6h12m28-6h12m-12 6h12"
+            strokeWidth="1"
+          />
+          <circle cx="132" cy="30" r="5" />
+          <circle cx="172" cy="30" r="5" />
+        </svg>
+        <strong>{book.title}</strong>
+      </span>
+    );
   return (
     <span className="object-print" data-medium={book.media_type}>
       <span>
@@ -37,6 +67,20 @@ export function Artwork({ book, imageUrl }: Props) {
       </span>
       <strong>{book.title}</strong>
       <small>{book.creator || book.publisher_or_label || "COLOPHON"}</small>
+    </span>
+  );
+}
+
+export function KitCase({ book, imageUrl }: Props) {
+  const { grade, scale } = book.metadata ?? {};
+  return (
+    <span className="kit-case" aria-hidden="true">
+      <span className="kit-glass">
+        <Artwork book={book} imageUrl={imageUrl} />
+      </span>
+      <span className="kit-plinth">
+        <span>{[grade, scale].filter(Boolean).join(" ") || mediaNames.model_kit}</span>
+      </span>
     </span>
   );
 }
@@ -78,6 +122,7 @@ function platformStyle(platform: string) {
 
 function DisplayObject(props: Props) {
   const { book } = props;
+  if (book.media_type === "model_kit") return <KitCase {...props} />;
   if (book.media_type === "vinyl") return <RecordSleeve {...props} />;
   const platform = book.metadata?.platform;
   return (
@@ -105,6 +150,8 @@ function details(book: DisplayItem) {
       ];
     case "game":
       return [m.platform, m.format];
+    case "model_kit":
+      return [m.series, m.subject, m.manufacturer, [m.grade, m.scale].filter(Boolean).join(" ")];
     case "figure":
       return [m.ip, m.line, m.character, m.manufacturer, m.scale];
     case "gacha":

@@ -1,4 +1,6 @@
 import {
+  kitStatuses,
+  kitTechniques,
   type Media,
   type Metadata,
   progress,
@@ -7,23 +9,28 @@ import {
   type Variant,
 } from "../shared/media.ts";
 
+import { kitProgressInput } from "./books.ts";
+
 export function readMetadata(media: Media, fields: FormData, rows: Variant[]) {
   const data: Metadata = {};
   for (const key of Object.keys(textFields[media]) as TextKey[])
     data[key] = String(fields.get(key) ?? "").trim();
   if (media === "vinyl") data.has_obi = fields.has("has_obi");
   if (media === "gacha") data.variants = rows.map((row) => ({ ...row, name: row.name.trim() }));
+  if (media === "model_kit") return { ...data, ...kitProgressInput(fields) };
   return data;
 }
 
 export function MediaFields({
   media,
   initial,
+  owned,
   rows,
   update,
 }: {
   media: Media;
   initial?: Metadata;
+  owned: boolean;
   rows: Variant[];
   update: (rows: Variant[]) => void;
 }) {
@@ -37,7 +44,19 @@ export function MediaFields({
           {Object.entries(textFields[media]).map(([key, label]) => (
             <label key={key}>
               {label}
-              <input name={key} maxLength={200} defaultValue={initial?.[key as TextKey] ?? ""} />
+              <input
+                name={key}
+                list={key === "grade" ? "kit-grades" : undefined}
+                maxLength={200}
+                defaultValue={initial?.[key as TextKey] ?? ""}
+              />
+              {key === "grade" && (
+                <datalist id="kit-grades">
+                  {["EG", "HG", "RG", "MG", "MGEX", "PG", "SD"].map((grade) => (
+                    <option key={grade} value={grade} />
+                  ))}
+                </datalist>
+              )}
             </label>
           ))}
           {media === "vinyl" && (
@@ -46,6 +65,38 @@ export function MediaFields({
               带侧标（OBI）
             </label>
           )}
+        </div>
+      )}
+      {media === "model_kit" && (
+        <div>
+          <div hidden={!owned}>
+            <label>
+              拼装进度
+              <select name="build_status" defaultValue={initial?.build_status ?? ""}>
+                <option value="">未登记</option>
+                {Object.entries(kitStatuses).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <fieldset className="kit-techniques">
+              <legend>制作工艺</legend>
+              {Object.entries(kitTechniques).map(([key, label]) => (
+                <label key={key} className="media-check">
+                  <input
+                    type="checkbox"
+                    name="techniques"
+                    value={key}
+                    defaultChecked={initial?.techniques?.some((value) => value === key)}
+                  />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+          </div>
+          {!owned && <p>入库后可登记进度与工艺。保存为在途或心愿单会清除这两项记录。</p>}
         </div>
       )}
       {media === "gacha" && (

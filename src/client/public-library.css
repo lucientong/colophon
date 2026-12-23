@@ -396,3 +396,13 @@ main:has(.library) {
   max-width: 90vw;
   max-height: var(--height);
 }
+.library button:has(.kit-case) .library-seal {
+  top: 0;
+  left: 0;
+}
+.library li button:has(.kit-case) > :is(strong, .library-byline) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}

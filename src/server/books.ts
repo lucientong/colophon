@@ -1,7 +1,7 @@
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { type Book, bookStatuses, bookTextLimits, parseIdentifier } from "../shared/books.ts";
-import { isMedia, type Media, metadataFor, validTags } from "../shared/media.ts";
+import { isMedia, type Media, type Metadata, metadataFor, validTags } from "../shared/media.ts";
 import { editBatch, replaceGrants, replaceTags } from "./batch.ts";
 
 type Value = string | number | null;
@@ -205,14 +205,25 @@ books.get("/items/:id", async (c) => {
   return row ? c.json({ item: book(row) }) : c.json({ error: "not_found" }, 404);
 });
 
+function hasKitProgress(metadata: Metadata) {
+  return metadata.build_status != null || !!metadata.techniques?.length;
+}
+
 books.post("/items", limit, async (c) => {
   const data = await input(c);
   if (!data?.values) return c.json({ error: "invalid_input" }, 400);
   const db = c.env.DB;
   const id = crypto.randomUUID();
   const metadata = metadataFor(data.media, data.metadata === undefined ? {} : data.metadata);
-  if (!metadata || (data.metadata !== undefined && !Object.keys(metadata).length))
+  if (
+    !metadata ||
+    (data.metadata !== undefined && !Object.keys(metadata).length) ||
+    (data.media === "model_kit" &&
+      (data.values.status ?? "owned") !== "owned" &&
+      hasKitProgress(metadata))
+  )
     return c.json({ error: "invalid_input" }, 400);
+  if (metadata.build_status === null) delete metadata.build_status;
   data.values.extra_metadata = JSON.stringify({ ...metadata, aliases: data.aliases ?? undefined });
   data.values.media_type = data.media;
   const keys = Object.keys(data.values);
@@ -302,11 +313,12 @@ async function edit(c: ItemContext) {
   // to the source archive, including when the quick editor sends a blank field.
   const canSetAliases = "COALESCE(json_type(i.extra_metadata, '$.aliases'),'text')='text'";
   let patch: string | undefined;
-  if (data.metadata !== undefined) {
+  if (data.metadata !== undefined || values.status !== undefined) {
     const row = (await detail(db, id).all()).results[0] as Row | undefined;
     if (!row) return c.json({ error: "not_found" }, 404);
-    const metadata = metadataFor(row.media_type, data.metadata);
-    if (!metadata || !Object.keys(metadata).length) return c.json({ error: "invalid_input" }, 400);
+    const metadata = data.metadata === undefined ? {} : metadataFor(row.media_type, data.metadata);
+    if (!metadata || (data.metadata !== undefined && !Object.keys(metadata).length))
+      return c.json({ error: "invalid_input" }, 400);
     const archive = JSON.parse(row.archive);
     const known = metadataFor(row.media_type, archive, true);
     if (
@@ -315,7 +327,13 @@ async function edit(c: ItemContext) {
       )
     )
       return c.json({ error: "metadata_conflict" }, 409);
-    patch = JSON.stringify(metadata);
+    if (
+      row.media_type === "model_kit" &&
+      (values.status ?? row.status) !== "owned" &&
+      hasKitProgress({ ...known, ...metadata })
+    )
+      return c.json({ error: "invalid_input" }, 400);
+    if (data.metadata !== undefined) patch = JSON.stringify(metadata);
   }
   const guard = `i.id = ? AND i.visibility='private' AND i.revision=?
     ${aliases ? `AND ${canSetAliases}` : ""}

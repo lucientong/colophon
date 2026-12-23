@@ -49,3 +49,18 @@
 .capsule-tray [data-missing="true"] small {
   color: var(--accent);
 }
+.kit-work {
+  border-top: 1px solid var(--rule);
+  margin-block: 0.8rem;
+  padding-top: 0.45rem;
+  font-size: 15px;
+}
+.kit-work p {
+  margin: 0.35em 0;
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.kit-work span {
+  color: var(--soft);
+}

@@ -328,3 +328,15 @@
   margin: 0 0 calc(var(--row) * 0.11);
   min-width: 0;
 }
+/* Keep the shelf title below the plinth so it never masks the photo. */
+.study-feature:has(.study-object-label) .public-art[data-media="model_kit"] {
+  box-sizing: border-box;
+  padding-bottom: 27px;
+}
+.study-feature:has(.public-art[data-media="model_kit"]) .study-object-label {
+  height: 27px;
+  line-height: 18px;
+}
+.study-volume[data-side="0"]:has(.kit-case) {
+  transform: translateX(-50%);
+}

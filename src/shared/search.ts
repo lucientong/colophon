@@ -1,5 +1,6 @@
 import Fuse from "fuse.js";
 import { type Book, normalizeIdentifier } from "./books.ts";
+import { kitStatuses, kitTechniques } from "./media.ts";
 
 function fold(text: string) {
   return text.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, "");
@@ -43,11 +44,14 @@ function indexBook(book: Book) {
       book.shelf_location,
       ...(book.tags ?? []),
       ...Object.values(book.metadata ?? {}).filter((v): v is string => typeof v === "string"),
+      book.metadata?.build_status ? kitStatuses[book.metadata.build_status] : "",
+      ...(book.metadata?.techniques ?? []).map((key) => kitTechniques[key]),
       ...(book.metadata?.variants ?? []).map((row) => row.name),
       ...(book.inscriptions ?? []),
     ].map((value) => fold(value ?? "")),
   ];
-  return { book, code: bookCode(book), titles, creator, people, publisher, fields };
+  const subject = book.media_type === "model_kit" ? fold(book.metadata?.subject ?? "") : "";
+  return { book, code: bookCode(book), titles, creator, people, publisher, fields, subject };
 }
 
 // Build once per authorized snapshot. The caller discards the closure on logout.
@@ -71,8 +75,10 @@ export function createBookSearch(books: Book[]) {
           copies.some(
             (copy) =>
               copy.book.media_type === row.book.media_type &&
-              (!copy.creator || !row.creator || copy.creator === row.creator) &&
-              row.titles.some((title) => copy.titles.includes(title)),
+              (copy.subject && row.subject
+                ? copy.subject === row.subject
+                : (!copy.creator || !row.creator || copy.creator === row.creator) &&
+                  row.titles.some((title) => copy.titles.includes(title))),
           ),
       );
       return [...copies, ...versions].map((row) => row.book);
