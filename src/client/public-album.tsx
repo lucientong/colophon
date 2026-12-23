@@ -98,7 +98,7 @@ function Pager({
 }
 
 type Props = {
-  book: PublicDetail;
+  book: PublicDetail | undefined;
   cover: ReactNode;
   children?: ReactNode;
   page: "plate" | "edition";
@@ -107,14 +107,14 @@ type Props = {
 };
 
 export function PublicAlbum({ book, cover, children, page, setPage, withdrawn }: Props) {
-  const isBook = (book.media_type ?? "book") === "book";
-  const records = book.signatures.filter(
+  const isBook = (book?.media_type ?? "book") === "book";
+  const records = (book?.signatures ?? []).filter(
     (s) => s.signed_date || s.signed_location || s.image_id || s.inscription || s.story_note,
   );
-  const images = book.images ?? [];
-  const [tab, setTab] = useState<"edition" | "signature" | "photos">(
-    isBook && records.length ? "signature" : "edition",
-  );
+  const images = book?.images ?? [];
+  // The first tab depends on signatures that may arrive after the spread opens.
+  const [selected, setTab] = useState<"edition" | "signature" | "photos">();
+  const tab = selected ?? (isBook && records.length ? "signature" : "edition");
   const [index, setIndex] = useState(0);
   const [photo, setPhoto] = useState(0);
   const [zoom, setZoom] = useState<string>();
@@ -134,7 +134,7 @@ export function PublicAlbum({ book, cover, children, page, setPage, withdrawn }:
     </nav>
   );
   const content =
-    tab === "edition" ? (
+    !book || tab === "edition" ? (
       children
     ) : (
       <section className="title-leaf album-page">

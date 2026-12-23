@@ -403,7 +403,14 @@ main:has(.library) {
   justify-content: flex-end;
   gap: 0.8rem;
 }
+/* Keep the open spread mounted while viewing the cover. */
+.public-book-photo + .edition-stage {
+  visibility: hidden;
+}
 .public-book-photo {
+  position: absolute;
+  inset: 0;
+  margin: auto;
   max-width: 90vw;
   max-height: var(--height);
 }

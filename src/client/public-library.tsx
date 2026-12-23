@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Media, mediaNames } from "../shared/media.ts";
-import { EditionSpread } from "./edition-spread.tsx";
 import { Desk, EmptyStudy } from "./exhibition.tsx";
 import { exhibitionState } from "./exhibition-state.ts";
 import { PublicAlbum } from "./public-album.tsx";
@@ -103,24 +102,24 @@ function Detail({
           {media === "book" ? "合上书" : "关闭"}　×
         </button>
       </div>
-      {showCover && imageUrl ? (
-        <div className="edition-stage">
-          <img
-            className="public-book-photo"
-            src={imageUrl}
-            alt={book?.title}
-            onError={() => setShowCover(false)}
-          />
-        </div>
-      ) : book ? (
+      {showCover && imageUrl && (
+        <img
+          className="public-book-photo"
+          src={imageUrl}
+          alt={book?.title}
+          onError={() => setShowCover(false)}
+        />
+      )}
+      {book || media === "book" ? (
         <PublicAlbum
           book={book}
           page={page}
           setPage={setPage}
           withdrawn={photoWithdrawn}
-          cover={<BookCover title={book.title} imageUrl={imageUrl} />}
+          cover={<BookCover title={book?.title ?? item.title} imageUrl={imageUrl} />}
         >
-          {media !== "book" && (
+          {!book && loading}
+          {book && media !== "book" && (
             <>
               <MediaDisplay book={{ ...book, media_type: media }} imageUrl={imageUrl} />
               {book.original_title && <p>{book.original_title}</p>}
@@ -141,10 +140,6 @@ function Detail({
             </>
           )}
         </PublicAlbum>
-      ) : media === "book" ? (
-        <EditionSpread page={page} setPage={setPage} cover={<BookCover title="藏印" />}>
-          {loading}
-        </EditionSpread>
       ) : (
         loading
       )}
