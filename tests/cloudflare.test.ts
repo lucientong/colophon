@@ -17,6 +17,7 @@ test("only explicit preview builds can use external Access settings", (t) => {
     CSRF_SECRET: "synthetic-test-value-for-preview-only",
   };
   // This test runs in its own Node process. Never read account settings from the developer's shell.
+  delete process.env.PREVIEW_KEEP_SECRETS;
   delete process.env.PREVIEW_ENABLE_WORKERS_DEV;
   delete process.env.PREVIEW_ACCOUNT_ID;
   delete process.env.PREVIEW_D1_ID;
@@ -30,6 +31,14 @@ test("only explicit preview builds can use external Access settings", (t) => {
   assert.throws(preview, /PREVIEW_D1_ID/);
   process.env.PREVIEW_D1_ID = "11111111-2222-4000-8000-000000000000";
   assert.throws(preview, /PREVIEW_SECRETS_FILE/);
+  process.env.PREVIEW_KEEP_SECRETS = "1";
+  const retained = preview();
+  process.env.PREVIEW_ENABLE_WORKERS_DEV = "1";
+  assert.throws(preview, /Cannot change/);
+  delete process.env.PREVIEW_ENABLE_WORKERS_DEV;
+  process.env.PREVIEW_SECRETS_FILE = path;
+  assert.throws(preview, /Cannot change/);
+  delete process.env.PREVIEW_KEEP_SECRETS;
   process.env.PREVIEW_SECRETS_FILE = resolve("package.json");
   assert.throws(preview, /external/);
   process.env.PREVIEW_SECRETS_FILE = path;
@@ -39,6 +48,7 @@ test("only explicit preview builds can use external Access settings", (t) => {
   assert.throws(preview, /external/);
   writeFileSync(path, JSON.stringify(settings));
   const target = preview();
+  assert.deepEqual(retained, target);
   assert.equal(target.worker?.name, "colophon-preview");
   assert.equal(target.worker?.workersDev, false);
   assert.equal(target.worker?.previewUrls, false);

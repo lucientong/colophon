@@ -1,0 +1,70 @@
+name: Deploy preview
+
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+      - 'scripts/source-benchmark.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    if: github.ref == 'refs/heads/master' && github.ref_protected && !github.event.deleted
+    uses: ./.github/workflows/app.yml
+
+  deploy:
+    needs: checks
+    concurrency:
+      group: colophon-preview
+      queue: max
+    environment:
+      name: colophon-preview
+      url: https://colophon.dkbirdo.com
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22.23.2
+          package-manager-cache: false
+      - name: Require reviewed preview migrations
+        run: |
+          if [[ "$(git rev-parse HEAD:migrations)" != f9295129364b283e1b511da74b4b35ee3b42e22f ]]; then
+            echo "::error::Preview schema needs manual verification. See docs/release-runbook.md"
+            exit 1
+          fi
+      - run: npm ci --ignore-scripts
+      - name: Build and verify existing bindings
+        env:
+          PREVIEW_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW_D1_ID: ${{ secrets.PREVIEW_D1_ID }}
+          PREVIEW_KEEP_SECRETS: '1'
+        run: |
+          npm run cf:preview
+          node --experimental-strip-types scripts/check-preview.ts
+      - name: Require current master
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')
+          if [[ "$latest" != "$GITHUB_SHA" ]]; then
+            echo "::error::Stale revision. Run Deploy preview on current master."
+            exit 1
+          fi
+      - name: Publish prebuilt preview
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Missing preview token}"
+          node_modules/.bin/cf deploy --prebuilt --no-provision --message "$GITHUB_SHA"
+      - name: Check anonymous access
+        run: node --experimental-strip-types scripts/smoke-preview.ts
