@@ -68,11 +68,12 @@ bash scripts/check-workflow.sh
 npm run lint
 npm test
 npm run build
+BROWSER_CHANNEL=chrome npm run test:browser
 npm run preview
 ```
 
 提交规范检查默认比较当前分支与 `origin/master`。构建会先执行 `npm run typecheck`，再将前端输出至 `dist/`。Hono 入口为 `src/server/app.ts`，生产环境需要额外配置服务端路由。
 
-[Cloudflare 本地验收、预览部署与回退](docs/preview.md)
+浏览器检查使用已安装的 Chrome，从 `dist/` 加载本机页面并拦截请求返回虚构数据。已安装与 Playwright 匹配的 Chromium 时也可直接执行 `npm run test:browser`。
 
-[离线备份与隔离恢复](docs/backup.md)
+[预览发布与回退手册](docs/release-runbook.md) · [Cloudflare 本地验收与部署命令](docs/preview.md) · [离线备份与隔离恢复](docs/backup.md)
