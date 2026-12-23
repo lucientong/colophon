@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 import lamp from "./lamp.webp";
+import { studyDepth } from "./study-depth.ts";
 import "./study-scene.css";
 
 export function StudyScene({
@@ -12,7 +13,11 @@ export function StudyScene({
   const [loaded, setLoaded] = useState(false);
   const [lit, setLit] = useState(true);
   return (
-    <div className="study-scene" data-lit={lampEnabled && loaded && lit}>
+    <div
+      ref={lampEnabled && loaded ? studyDepth : undefined}
+      className="study-scene"
+      data-lit={lampEnabled && loaded && lit}
+    >
       <div aria-hidden="true" className="study-backdrop" />
       <div aria-hidden="true" className="study-walnut" />
       {lampEnabled && (
