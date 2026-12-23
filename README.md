@@ -28,6 +28,38 @@ npm run cf:dev
 
 根据终端输出打开本地地址。本地 Worker 使用模拟 D1，不访问线上数据。普通 `npm run dev` 与 `npm run preview` 未连接 D1，公开书目接口会返回 503。各模式同源提供 `GET /api/health`，正常返回 `{"status":"ok"}`。未知 API 返回 JSON 404，管理页面和接口返回 403。
 
+## 本地试迁预览
+
+在仓库根目录用 [20 条虚构记录](tests/fixtures/import/records.json) 和 [列映射](tests/fixtures/import/map.json) 试跑。默认只读，报告写到标准输出。加 `--rehearse` 才在仓库外创建专用 SQLite 文件，所有藏品均为私密。工具不连接 D1 或 R2，不修改输入文件。
+
+```sh
+SAMPLE=tests/fixtures/import
+node --experimental-strip-types scripts/import-preview.mjs "$SAMPLE/records.json" "$SAMPLE/map.json"
+
+WORK=$(mktemp -d)
+for pass in 1 2; do
+  node --experimental-strip-types scripts/import-preview.mjs "$SAMPLE/records.json" "$SAMPLE/map.json" \
+    --rehearse "$WORK/catalog.preview.sqlite"
+done
+```
+
+首次演练应见 `inserted: 20`，第二次应为 0，`duplicates` 列出 20 条。样例有 20 条缺图和 1 个未映射字段。演练仅写入新的 `*.preview.sqlite` 绝对路径或同版本工具创建、结构匹配的专用库。已有普通库、链接和带日志文件的库会被拒绝。演练库含明文，保存在独立临时目录，用完核对路径后清理。不要用业务库演练，未经确认不得导入真实馆藏。
+
+### 调整输入和映射
+
+两个文件都用 UTF-8 JSON。记录文件是非空对象数组，每行代表一件实物。按导出格式复制映射文件并修改以下内容。
+
+- `source` 是同一数据源共用的稳定名称。`fields` 从目标字段映射到记录中的顶层列名。必填 `old_id`、`title`、`media_type`。`media` 可将旧类别翻译成 `book`、`vinyl`、`game`、`figure`、`model_kit`、`gacha` 或 `other`。
+- 可选文本字段包括 `original_title`、`creator`、`publisher_or_label`、`region`、`language`、`identifier_value`、`edition_note`、`shelf_location`、`notes`。条码用字符串保留前导零。`release_year` 为 1 至 9999 的整数，`status` 为 `owned`（默认）、`preorder` 或 `wishlist`。`metadata` 为对应类别的[属性对象](src/shared/media.ts)，拼装进度和工艺只用于已入库模型。
+- `images` 是相对于记录文件所在目录的路径数组。仅检查非空普通文件是否存在，不读取图片内容。未列照片、缺失文件、链接、网址和越界路径均计入 `missingImages`。`filesFound` 只统计找到的引用次数，`imagesImported` 始终为 0。不会上传、复制或创建图片记录。
+- `source_ref` 根据来源和旧 ID 的二元数组计算 SHA-256 摘要。旧 ID 使用非空字符串或安全整数，去掉两端空白，整数 1 与字符串 "1" 视为同一 ID。条码相同、旧 ID 不同的复本独立保留。
+
+### 核对报告
+
+记录和图片序号从 1 开始。`mapping` 列出配置，`absentColumns` 提醒整批都没出现的来源列，`unmappedFields` 列出未写入的字段名。缺图和映射警告不阻止演练。先核查这些警告，尤其是拼写错误。报告不含藏品值和路径，列名仍可能敏感。
+
+`candidates` 是候选新增数，`inserted` 是实际写入数。按来源和旧 ID 比对批内记录，演练时也比对专用库。相同内容记入 `duplicates` 并跳过。规范化后的映射内容或图片路径列表有变化记入 `conflicts`。`invalid` 标出每条记录首个非法字段。冲突或非法记录会阻止整批写入并返回退出码 2，输入格式、配置或目标库错误返回 1。修正映射后请使用新的演练目录重新核对。
+
 ## 验证与构建
 
 ```sh

@@ -1,0 +1,21 @@
+{
+  "source": "demo",
+  "fields": {
+    "old_id": "编号",
+    "media_type": "类别",
+    "title": "标题",
+    "identifier_value": "条码",
+    "status": "状态",
+    "metadata": "属性",
+    "images": "照片"
+  },
+  "media": {
+    "书籍": "book",
+    "黑胶": "vinyl",
+    "游戏": "game",
+    "手办": "figure",
+    "拼装模型": "model_kit",
+    "盲盒": "gacha",
+    "其他": "other"
+  }
+}
