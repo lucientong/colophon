@@ -17,6 +17,7 @@
     "cf:dev": "cf dev --mode cf-local -- --host 127.0.0.1",
     "cf:preview": "cf build --mode cf-preview",
     "cf:migrate": "cf d1 migrations apply 00000000-0000-4000-8000-000000000000 --local --mode cf-local",
+    "test:browser": "node --test tests/browser/*.test.mjs",
     "test:worker": "npm run cf:build && node --test tests/worker/*.test.mjs"
   },
   "dependencies": {
@@ -37,6 +38,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
     "cf": "1.3.0",
+    "playwright-core": "1.63.0",
     "typescript": "7.1.2",
     "vite": "8.4.5"
   }
