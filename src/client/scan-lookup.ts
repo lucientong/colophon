@@ -1,14 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
 import type { LookupCandidate } from "../shared/lookup.ts";
+import type { Media } from "../shared/media.ts";
 import type { PendingScan } from "./barcodes.ts";
 import type { Session } from "./books.ts";
-import { requestLookup } from "./lookup.tsx";
+import { lookupNote, type Mode, requestLookup } from "./lookup.tsx";
 
-export const providers = { book: "Open Library", vinyl: "MusicBrainz" };
-export type Mode = keyof typeof providers;
-export function suggestion(media: Mode, candidate: LookupCandidate) {
+export type { Mode };
+export function medium(mode: Mode) {
+  if (mode === "records") return "vinyl";
+  if (mode === "books") return "book";
+  return mode === "product" ? "other" : mode;
+}
+export function suggestion(media: Media, candidate: LookupCandidate) {
   return {
     media_type: media,
+    ...(media === "vinyl" && candidate.artist_id
+      ? { metadata: { artist_id: candidate.artist_id } }
+      : {}),
     title: candidate.title,
     creator: candidate.creator,
     release_year: candidate.release_year,
@@ -38,14 +46,34 @@ export function useScanLookup(
         let patch: Partial<PendingScan>;
         try {
           const result = await requestLookup(mode, first.key, session, signal, onExpire);
+          const note = lookupNote(result);
           if (result.candidate)
-            patch = { draft: suggestion(mode, result.candidate), source: providers[mode] };
+            patch = {
+              draft: suggestion(first.medium ?? medium(mode), result.candidate),
+              source: result.source,
+              note,
+            };
           else if ("choices" in result)
-            patch = { choices: result.choices, source: providers[mode] };
-          else patch = { note: "未查到同码版本，可手填或载入清单。" };
+            patch = { choices: result.choices, source: result.source, note };
+          else {
+            const partial = result.attempts?.some((a) => a.status !== "missing");
+            failed = Boolean(partial && result.attempts?.every((a) => a.status !== "missing"));
+            patch = {
+              note: [
+                note,
+                failed
+                  ? "已暂停自动查询，可稍后重试。"
+                  : partial
+                    ? "部分来源未完成，可重试或手填。"
+                    : "未查到同码版本，可手填或载入清单。",
+              ]
+                .filter(Boolean)
+                .join("。"),
+            };
+          }
         } catch {
           failed = true;
-          patch = { note: "查询服务暂不可用，已暂停自动查询。可在登记时重试。" };
+          patch = { note: "查询服务暂不可用，已暂停自动查询。可稍后重新查询。" };
         }
         if (signal.aborted || session.signal.aborted) return;
         setQueue((items) =>
@@ -53,7 +81,7 @@ export function useScanLookup(
             item.scanId === first.scanId && !item.draft ? { ...item, ...patch } : item,
           ),
         );
-        setNext(Date.now() + 1100);
+        setNext(Date.now() + (mode === "product" ? 1550 : 1100));
         if (failed) {
           setJobs([]);
           setMode("");

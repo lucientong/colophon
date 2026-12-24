@@ -2,6 +2,7 @@ export type Theme = "auto" | "light" | "dark";
 export type OwnerView = "catalog" | "study";
 
 type Preferences = {
+  "colophon.owner.references": "on" | "off";
   "colophon.theme": Theme;
   "colophon.owner.view": OwnerView;
 };
@@ -34,4 +35,8 @@ export function parseTheme(value: string | null): Theme {
 
 export function readTheme() {
   return parseTheme(read("colophon.theme"));
+}
+
+export function readReferencePreference() {
+  return read("colophon.owner.references") === "on";
 }

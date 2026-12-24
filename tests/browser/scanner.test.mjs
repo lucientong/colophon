@@ -476,3 +476,196 @@ test("a local list enriches matching scans only and requires per-item confirmati
   assert.equal(writes[0].metadata.variants[0].name, "晚风");
   assert.deepEqual(lookups, []);
 });
+
+test("a vinyl name preference stays editable and never replaces a manually entered name", async (t) => {
+  const artist_id = "musicbrainz:12345678-9abc-4000-8000-123456789abc";
+  const { page, scan, button, writes } = await open(t, 320, {
+    initial: [
+      {
+        ...copy,
+        media_type: "vinyl",
+        creator: "夜舟",
+        metadata: { artist_id, artist_credit: "Night-Jar", artist_aliases: "墨夜" },
+      },
+    ],
+  });
+  await page.route("**/api/admin/scan/lookup", (route) =>
+    route.fulfill({
+      json: {
+        source: "MusicBrainz",
+        candidate: { title: "另一片海", creator: "NIGHT JAR", artist_id },
+      },
+    }),
+  );
+  await scan("4006381333931");
+  await button("核对登记").click();
+  await page.locator("dialog select").first().selectOption("vinyl");
+  await button("查询黑胶").click();
+  await page.getByText("原署名 · NIGHT JAR").waitFor();
+  const name = page.locator('[name="creator"]');
+  assert.equal(await name.inputValue(), "夜舟");
+  await page.locator(".artist-fields summary").click();
+  assert.equal(await page.locator('[name="artist_aliases"]').inputValue(), "墨夜");
+  assert.equal(await page.locator('[name="artist_id"]').inputValue(), artist_id);
+  assert.ok(
+    await page
+      .locator(".book-editor .editor-content")
+      .evaluate((node) => node.scrollWidth <= node.clientWidth),
+  );
+  await name.fill("手动名称");
+  await button("查询黑胶").click();
+  await button("查询黑胶").waitFor();
+  assert.equal(await name.inputValue(), "手动名称");
+  page.on("dialog", (d) => d.accept());
+  await button("保存藏品").click();
+  await page.getByText("待核对 · 0").waitFor();
+  assert.equal(writes[0].creator, "手动名称");
+  assert.equal(writes[0].metadata.artist_credit, "NIGHT JAR");
+  assert.equal(writes[0].metadata.artist_id, artist_id);
+  assert.equal(writes[0].metadata.discogs_id, "");
+});
+
+test("multi-source book selection retains the chosen source and medium", async (t) => {
+  const { page, scan, writes } = await open(t, 390);
+  const bodies = [];
+  await page.route("**/api/admin/scan/lookup", (route) => {
+    bodies.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: {
+        source: "Open Library",
+        candidate: null,
+        choices: [
+          { title: "云海", source: "Open Library" },
+          { title: "雲海", source: "Wikidata" },
+        ],
+        attempts: [
+          { source: "Open Library", status: "matched" },
+          { source: "Wikidata", status: "matched" },
+        ],
+      },
+    });
+  });
+  await page.locator(".scan-mode select").selectOption("books");
+  await scan("9780804429573");
+  await page.locator(".scan-choices button").last().click();
+  await page.getByText(/扫码 · 9780804429573 · Wikidata/).waitFor();
+  assert.equal(await page.locator("dialog select").first().inputValue(), "book");
+  assert.equal(await page.locator("[name=title]").inputValue(), "雲海");
+  assert.deepEqual(bodies, [{ isbn: "9780804429573", multi: true }]);
+  assert.deepEqual(writes, []);
+});
+test("private catalog opt-in restores only a preference and reuses a series across scans", async (t) => {
+  const { page, button, scan, lookups, writes } = await open(t, 320, { direct: true, initial: [] });
+  const row = {
+    media_type: "gacha",
+    identifier_value: "4006381333931",
+    title: "风筝",
+    metadata: { variants: [{ name: "春风", secret: false, qty: 2, id: "local" }] },
+  };
+  let snapshot = { version: "", rows: [] };
+  const puts = [];
+  await page.route("**/api/admin/scan/catalog", (route) => {
+    const request = route.request();
+    if (request.method() === "PUT") {
+      puts.push([request.headers()["x-csrf-token"], request.postDataJSON()]);
+      snapshot = { version: "a".repeat(32), rows: request.postDataJSON().rows };
+    }
+    return route.fulfill({ json: snapshot });
+  });
+  await button("启用私有资料库").click();
+  await button("添加资料").waitFor();
+  page.on("dialog", (d) => d.accept());
+  await page.getByLabel("选择私有资料库文件").setInputFiles({
+    name: "demo.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify([row])),
+  });
+  await page.getByText("1 条", { exact: true }).waitFor();
+  assert.equal(puts.length, 1);
+  assert.equal(puts[0][0], "sample");
+  assert.equal(puts[0][1].rows[0].metadata.variants[0].qty, 0);
+  await page.reload();
+  await page.getByText("1 条", { exact: true }).waitFor();
+  assert.doesNotMatch(
+    await page.evaluate(() => JSON.stringify(localStorage)),
+    /风筝|4006381333931/,
+  );
+  await page.locator(".scan-mode select").first().selectOption("product");
+  await scan(row.identifier_value);
+  await page.getByText("风筝", { exact: true }).waitFor();
+  assert.equal(
+    await page
+      .locator(".scanner .editor-content")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    true,
+  );
+  await button("核对登记").click();
+  await page.getByText("常规 0/1 · 隐藏 0/0 · 合计 0 件").waitFor();
+  await page.getByLabel("已收 春风").check();
+  await button("保存藏品").click();
+  await page.getByText("待核对 · 0").waitFor();
+  await scan(row.identifier_value);
+  await button("更新已收款式").click();
+  await button("增加 春风").click();
+  await page.getByText("常规 1/1 · 隐藏 0/0 · 合计 2 件").waitFor();
+  assert.equal(writes.length, 1);
+  assert.deepEqual(lookups, []);
+});
+
+test("a partial series can add only missing variants without inflating quantities", async (t) => {
+  const a = { name: "春风", id: "one", secret: false, qty: 3 };
+  const book = { ...copy, media_type: "gacha", metadata: { variants: [a] } };
+  const { page, scan, button, writes } = await open(t, 390, { initial: [book] });
+  await scan(book.identifier_value);
+  await page.getByLabel("选择清单文件").setInputFiles({
+    name: "list.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify([
+        {
+          media_type: "gacha",
+          title: book.title,
+          identifier_value: book.identifier_value,
+          metadata: {
+            variants: [
+              { ...a, qty: 9 },
+              { ...a, name: "夏雨", id: "two", secret: true },
+            ],
+          },
+        },
+      ]),
+    ),
+  });
+  await page.getByText(/已载入 1 条/).waitFor();
+  await button("更新已收款式").click();
+  await page.getByText("同码资料里另有 1 个款名").click();
+  await button("补入这些款式").click();
+  await page.getByText("常规 1/1 · 隐藏 0/1 · 合计 3 件").waitFor();
+  assert.equal(await page.getByLabel("已收 夏雨").isChecked(), false);
+  assert.deepEqual(writes, []);
+});
+
+test("a product scan keeps the owner's category and reports a verified title only", async (t) => {
+  const { page, scan, button, writes } = await open(t, 390);
+  const requests = [];
+  await page.route("**/api/admin/scan/product", (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: {
+        source: "UPCitemdb",
+        candidate: { title: "晴空", source: "UPCitemdb" },
+        attempts: [{ source: "UPCitemdb", status: "matched" }],
+      },
+    });
+  });
+  const select = page.locator(".scan-mode select");
+  await select.first().selectOption("product");
+  await select.last().selectOption("game");
+  await scan("4006381333931");
+  await page.getByText("UPCitemdb 同码").waitFor();
+  await button("核对登记").click();
+  assert.equal(await page.locator("dialog select").first().inputValue(), "game");
+  assert.equal(await page.locator("[name=title]").inputValue(), "晴空");
+  assert.deepEqual(requests, [{ code: "4006381333931" }]);
+  assert.deepEqual(writes, []);
+});

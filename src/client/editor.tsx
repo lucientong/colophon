@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type Book, type BookInput, bookStatuses, bookTextLimits } from "../shared/books.ts";
-import { type Media, mediaNames } from "../shared/media.ts";
+import { type Media, mediaNames, validArtistId } from "../shared/media.ts";
+import { ArtistFields } from "./artist-fields.tsx";
+import { artistIdInput, initialArtist, knownArtists } from "./artists.ts";
 import { barcode, indexBarcodes, type PendingScan } from "./barcodes.ts";
 import {
   canPublishBook,
@@ -20,11 +22,12 @@ import { MediaFields, readMetadata } from "./media-fields.tsx";
 import { PublishPreview } from "./publish-preview.tsx";
 import type { SlotStart } from "./shelf-slots.tsx";
 import { SignatureEditor } from "./signature-editor.tsx";
+import { SupplementVariants } from "./variant-album.tsx";
 
 export type Selection =
   | { mode: "new"; scan?: PendingScan }
   | { mode: "copy"; book: Book; scan?: PendingScan }
-  | { mode: "edit"; book: Book; receive?: boolean };
+  | { mode: "edit"; book: Book; receive?: boolean; seriesScan?: PendingScan };
 
 type Props = {
   books: Book[] | undefined;
@@ -86,9 +89,14 @@ export function BookEditor({
       : (current ?? { title: "", media_type: scan?.medium, ...scan?.draft });
   if (scan) initial.identifier_value = scan.value;
   const [media, setMedia] = useState<Media>(initial.media_type ?? "book");
+  const artists = useMemo(() => knownArtists(books, current?.id), [books, current?.id]);
+  const [artist, setArtist] = useState(() =>
+    initialArtist(artists, initial, selection.mode === "new"),
+  );
   const [collectionStatus, setCollectionStatus] = useState(
     receiving ? "owned" : (initial.status ?? "owned"),
   );
+  const series = selection.mode === "edit" ? selection.seriesScan?.draft : undefined;
   const [rows, setRows] = useState(initial.metadata?.variants ?? []);
   const [checkedCode, setCheckedCode] = useState<string>();
   const copies = useMemo(() => {
@@ -223,6 +231,7 @@ export function BookEditor({
         setError("该藏品已被更新或删除。请先核对最新记录。");
         return;
       }
+      if (response.status === 413) return setError("登记内容过长，请缩短款名或备注后重试。");
       if (response.status === 400) {
         setError(
           visibility ? "未能更改公开状态，请核对记录。" : "请核对名称、年份及其他录入内容。",
@@ -334,6 +343,18 @@ export function BookEditor({
           if (current && input.aliases === (current.aliases ?? null)) delete input.aliases;
           if (!current) input.media_type = media;
           const metadata = readMetadata(media, fields, rows);
+          if (media === "vinyl") {
+            const id = artistIdInput(artist.id);
+            if (id && !validArtistId(id))
+              return setError(
+                "请在「署名与艺人别名」核对艺人 ID，格式为 discogs:数字、musicbrainz:UUID 或 wikidata:Q数字。",
+              );
+            if (id || initial.metadata?.artist_id) metadata.artist_id = id;
+            if (artist.credit.trim() || initial.metadata?.artist_credit)
+              metadata.artist_credit = artist.credit.trim();
+            if (artist.aliases.trim() || initial.metadata?.artist_aliases)
+              metadata.artist_aliases = artist.aliases.trim();
+          }
           if (Object.keys(metadata).length) input.metadata = metadata;
           if (value("tags") !== (current?.tags ?? []).join("，"))
             input.tags = parseTags(value("tags"));
@@ -467,7 +488,25 @@ export function BookEditor({
               isbn={scan.key}
               session={session}
               onExpire={onExpire}
-              changed={() => setChanged(true)}
+              changed={(candidate) => {
+                setChanged(true);
+                if (media !== "vinyl" || !candidate?.creator) return;
+                const name = candidate.creator;
+                setArtist((current) => {
+                  if (current.name.trim()) return current;
+                  if (current.credit || current.id || current.aliases) return { ...current, name };
+                  return initialArtist(
+                    artists,
+                    {
+                      media_type: "vinyl",
+                      title: candidate.title,
+                      creator: name,
+                      metadata: { artist_id: candidate.artist_id },
+                    },
+                    true,
+                  );
+                });
+              }}
               disabled={busy || stale}
             />
           )}
@@ -499,7 +538,19 @@ export function BookEditor({
             </label>
             {field("title")}
             <div className="book-pair">
-              {field("creator")}
+              {media === "vinyl" ? (
+                <label key="vinyl">
+                  艺人
+                  <input
+                    name="creator"
+                    maxLength={bookTextLimits.creator}
+                    value={artist.name}
+                    onChange={(event) => setArtist({ ...artist, name: event.target.value })}
+                  />
+                </label>
+              ) : (
+                field("creator")
+              )}
               <label>
                 收藏状态
                 <select
@@ -515,6 +566,30 @@ export function BookEditor({
                 </select>
               </label>
             </div>
+            {media === "vinyl" && (
+              <ArtistFields
+                artist={artist}
+                artists={artists}
+                readOnly={readOnly}
+                update={(next) => {
+                  setArtist(next);
+                  setChanged(true);
+                }}
+              />
+            )}
+            {media === "gacha" &&
+              !readOnly &&
+              series?.media_type === "gacha" &&
+              series.metadata?.variants && (
+                <SupplementVariants
+                  rows={rows}
+                  reference={series.metadata.variants}
+                  update={(next) => {
+                    setRows(next);
+                    setChanged(true);
+                  }}
+                />
+              )}
             <MediaFields
               media={media}
               initial={initial.metadata}

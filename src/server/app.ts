@@ -1,8 +1,10 @@
 import { Hono } from "hono";
 import { type AccessEnv, accessGuard, adminPage, session } from "./access.ts";
 import { books } from "./books.ts";
+import { catalog } from "./catalog.ts";
 import { images } from "./images.ts";
 import { lookup } from "./lookup.ts";
+import { products } from "./products.ts";
 import { publicBooks } from "./public-books.ts";
 import { shelfPhotos } from "./shelf-photos.ts";
 import { shelves } from "./shelves.ts";
@@ -25,6 +27,8 @@ app.route("/api/admin", shelves);
 app.route("/api/admin", shelfPhotos);
 app.route("/api/admin", images);
 app.route("/api/admin", lookup);
+app.route("/api/admin", catalog);
+app.route("/api/admin", products);
 app.route("/api/public", publicBooks);
 
 app.get("/api/health", (c) => c.json({ status: "ok" }));

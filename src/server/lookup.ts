@@ -1,22 +1,15 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { bookTextLimits, parseIdentifier } from "../shared/books.ts";
-import type { LookupCandidate, LookupResult } from "../shared/lookup.ts";
-
-function isbn13(value: unknown) {
-  if (typeof value !== "string" || value.length > bookTextLimits.identifier_value) return;
-  const { type, normalized } = parseIdentifier(value);
-  if (type === "ISBN10" || type === "ISBN13") return normalized;
-}
-
-function record(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
-function plain(value: unknown, limit: number) {
-  if (typeof value !== "string" || value.length > limit || /[<>]|:\/\//.test(value)) return null;
-  return value.trim() || null;
-}
+import { bookTextLimits } from "../shared/books.ts";
+import type {
+  LookupAttempt,
+  LookupCandidate,
+  LookupResult,
+  LookupSource,
+} from "../shared/lookup.ts";
+import { record, validArtistId } from "../shared/media.ts";
+import { failureStatus, fetchCatalog, isbn13, plain, vinylCode } from "./lookup-source.ts";
+import { queryWikidata } from "./wikidata.ts";
 
 function names(value: unknown, limit: number) {
   if (!Array.isArray(value)) return null;
@@ -31,16 +24,10 @@ function names(value: unknown, limit: number) {
 
 async function queryBook(isbn: string): Promise<LookupResult> {
   const key = `ISBN:${isbn}`;
-  const response = await fetch(
+  const data = await fetchCatalog(
     `https://openlibrary.org/api/books?bibkeys=${key}&jscmd=data&format=json`,
-    {
-      headers: { "User-Agent": "Colophon/0.1", Accept: "application/json" },
-      redirect: "error",
-      signal: AbortSignal.timeout(5000),
-    },
+    { "User-Agent": "Colophon/0.1", Accept: "application/json" },
   );
-  if (response.status !== 200 || response.redirected) throw new Error("unavailable");
-  const data: unknown = await response.json();
   if (!record(data) || "error" in data || (Object.keys(data).length && !record(data[key])))
     throw new Error("invalid response");
   const book = data[key];
@@ -62,13 +49,6 @@ async function queryBook(isbn: string): Promise<LookupResult> {
   };
 }
 
-// A record may carry a 978 ISBN. Match its digits independently of the selected medium.
-function vinylCode(value: unknown) {
-  if (typeof value !== "string" || !/^\d{12,13}$/.test(value) || /^0+$/.test(value)) return;
-  const parsed = parseIdentifier(value.padStart(13, "0"));
-  return parsed.type ? parsed.normalized : undefined;
-}
-
 function vinylCandidate(
   release: Record<string, unknown>,
   code: string,
@@ -81,6 +61,18 @@ function vinylCandidate(
     .filter((f): f is string => !!f && /^(?:(?:7|10|12)" )?Vinyl$/i.test(f));
   if (!formats.length) return;
   const credits = release["artist-credit"];
+  const artist =
+    Array.isArray(credits) &&
+    credits.length === 1 &&
+    record(credits[0]) &&
+    record(credits[0].artist)
+      ? credits[0].artist.id
+      : null;
+  const artistId = typeof artist === "string" ? `musicbrainz:${artist.toLowerCase()}` : "";
+  const creator = names(
+    Array.isArray(credits) ? credits.filter(record).map((a) => (a.name ? a : a.artist)) : [],
+    bookTextLimits.creator,
+  );
   const labels = release["label-info"];
   const info = Array.isArray(labels) ? labels.filter(record) : [];
   const catalog = info.map((l) => plain(l["catalog-number"], 80)).filter(Boolean);
@@ -88,10 +80,8 @@ function vinylCandidate(
     typeof release.date === "string" && release.date.match(/^([1-9]\d{3})(?:-\d{2}){0,2}$/);
   return {
     title,
-    creator: names(
-      Array.isArray(credits) ? credits.filter(record).map((a) => (a.name ? a : a.artist)) : [],
-      bookTextLimits.creator,
-    ),
+    ...(creator && validArtistId(artistId) ? { artist_id: artistId } : {}),
+    creator,
     publisher_or_label: names(
       info.map((l) => l.label),
       bookTextLimits.publisher_or_label,
@@ -109,19 +99,13 @@ function vinylCandidate(
 }
 
 async function queryVinyl(code: string): Promise<LookupResult> {
-  const response = await fetch(
+  const data = await fetchCatalog(
     `https://musicbrainz.org/ws/2/release/?query=barcode:${code}&fmt=json&limit=5`,
     {
-      headers: {
-        "User-Agent": "Colophon/0.1 ( https://colophon.dkbirdo.com )",
-        Accept: "application/json",
-      },
-      redirect: "error",
-      signal: AbortSignal.timeout(5000),
+      "User-Agent": "Colophon/0.1 ( https://colophon.dkbirdo.com )",
+      Accept: "application/json",
     },
   );
-  if (response.status !== 200 || response.redirected) throw new Error("unavailable");
-  const data: unknown = await response.json();
   if (
     !record(data) ||
     "error" in data ||
@@ -150,7 +134,52 @@ async function queryVinyl(code: string): Promise<LookupResult> {
 
 export const lookup = new Hono();
 // Per-isolate courtesy throttle for occasional single-owner requests.
-const nextRequest = { book: 0, vinyl: 0 };
+const nextRequest = { book: 0, vinyl: 0, wikidata: 0 };
+
+function reserve(key: keyof typeof nextRequest) {
+  if (Date.now() < nextRequest[key]) return false;
+  nextRequest[key] = Date.now() + 1100;
+  return true;
+}
+
+async function attempt(
+  key: keyof typeof nextRequest,
+  source: LookupSource,
+  run: () => Promise<LookupResult>,
+): Promise<{ attempt: LookupAttempt; choices: LookupCandidate[]; ambiguous?: boolean }> {
+  if (!reserve(key)) return { attempt: { source, status: "limited" }, choices: [] };
+  try {
+    const result = await run();
+    const rows = "choices" in result ? result.choices : result.candidate ? [result.candidate] : [];
+    return {
+      attempt: { source, status: rows.length ? "matched" : "missing" },
+      choices: rows.map((row) => ({ ...row, source })),
+      ambiguous: "choices" in result,
+    };
+  } catch (error) {
+    return { attempt: { source, status: failureStatus(error) }, choices: [] };
+  }
+}
+
+async function multiLookup(media: "book" | "vinyl", code: string): Promise<LookupResult> {
+  const vinyl = media === "vinyl";
+  const results = await Promise.all([
+    vinyl
+      ? attempt(media, "MusicBrainz", () => queryVinyl(code))
+      : attempt(media, "Open Library", () => queryBook(code)),
+    attempt("wikidata", "Wikidata", () => queryWikidata(code, vinyl)),
+  ]);
+  const attempts = results.map((row) => row.attempt);
+  const choices = results.flatMap((row) => row.choices);
+  const candidate = choices[0];
+  if (!candidate?.source) return { candidate: null, attempts };
+  const source = candidate.source;
+  // Keep each source's facts together. Never combine two editions into an invented release.
+  if (choices.length > 1 || results.some((row) => row.ambiguous))
+    return { candidate: null, source, choices, attempts };
+  return { candidate, source, attempts };
+}
+
 lookup.post(
   "/scan/lookup",
   bodyLimit({
@@ -161,13 +190,13 @@ lookup.post(
     const body = /^application\/json(?:;|$)/i.test(c.req.header("Content-Type") ?? "")
       ? await c.req.json<unknown>().catch(() => null)
       : null;
-    if (!record(body) || Object.keys(body).length !== 1)
+    if (!record(body) || Object.keys(body).length !== (body.multi === true ? 2 : 1))
       return c.json({ error: "invalid_input" }, 400);
     const media = Object.hasOwn(body, "vinyl") ? "vinyl" : "book";
     const code = media === "vinyl" ? vinylCode(body.vinyl) : isbn13(body.isbn);
     if (!code) return c.json({ error: "invalid_input" }, 400);
-    if (Date.now() < nextRequest[media]) return c.json({ error: "unavailable" }, 503);
-    nextRequest[media] = Date.now() + 1100;
+    if (body.multi === true) return c.json(await multiLookup(media, code));
+    if (!reserve(media)) return c.json({ error: "unavailable" }, 503);
     try {
       return c.json(media === "vinyl" ? await queryVinyl(code) : await queryBook(code));
     } catch {

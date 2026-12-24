@@ -16,6 +16,7 @@ import {
 import { BookEditor, type Selection } from "./editor.tsx";
 import { readOwnerView, remember } from "./preferences.ts";
 import { MediaShell } from "./public-media-display.tsx";
+import type { Library } from "./scan-catalog.tsx";
 import { Scanner } from "./scanner.tsx";
 import { ShelfSlots, type SlotStart } from "./shelf-slots.tsx";
 import study from "./study.svg";
@@ -210,6 +211,7 @@ export default function Bookshelf({
   const [scanning, setScanning] = useState(() =>
     /^\/admin\/scan\/?$/.test(window.location.pathname),
   );
+  const [library, setLibrary] = useState<Library>();
   const [pending, setPending] = useState<PendingScan[]>([]);
   const [slots, setSlots] = useState<SlotStart>();
   const [selection, select] = useState<Selection>();
@@ -276,8 +278,9 @@ export default function Bookshelf({
   }
 
   function saved(book: Book | null, visibility?: Book["visibility"]) {
-    if (book && selection && "scan" in selection && selection.scan) {
-      const key = selection.scan.key;
+    const scan = selection?.mode === "edit" ? selection.seriesScan : selection?.scan;
+    if (book && scan) {
+      const key = scan.key;
       setPending((items) => items.filter((item) => item.key !== key));
     }
     setFilter("all");
@@ -696,6 +699,8 @@ export default function Bookshelf({
           session={session}
           onExpire={onExpire}
           books={index.books}
+          library={library}
+          setLibrary={setLibrary}
           pending={pending}
           setPending={setPending}
           leave={(next) => {
