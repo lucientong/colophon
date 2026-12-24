@@ -1,10 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { Binding } from "./binding.tsx";
-import { loadPublicCover, type PublicBook } from "./public-books.ts";
+import { loadPublicCover, PhotoWithdrawn, type PublicBook } from "./public-books.ts";
 import { MediaShell } from "./public-media-display.tsx";
 
-export function usePublicImage(id?: string | null, target?: React.RefObject<HTMLElement | null>) {
-  const [image, setImage] = useState<{ id: string; url: string }>();
+// Only borrow the URL of the mounted tile from this particular index response.
+// A refresh creates fresh item objects. No cross-session or persistent cache.
+const mounted = new WeakMap<PublicBook, string>();
+export function mountedCover(book: PublicBook) {
+  return mounted.get(book);
+}
+
+export function usePublicImage(
+  id?: string | null,
+  target?: React.RefObject<HTMLElement | null>,
+  withdrawn?: () => void,
+) {
+  const [image, setImage] = useState<{ id: string; url?: string }>();
   useEffect(() => {
     if (!id) return;
     const controller = new AbortController();
@@ -16,8 +27,10 @@ export function usePublicImage(id?: string | null, target?: React.RefObject<HTML
           url = URL.createObjectURL(blob);
           setImage({ id: key, url });
         })
-        .catch(() => {
-          /* Keep the illustrated cover if the photo is unavailable. */
+        .catch((error) => {
+          if (controller.signal.aborted) return;
+          setImage({ id: key });
+          if (error instanceof PhotoWithdrawn) withdrawn?.();
         });
     }
     let observer: IntersectionObserver | undefined;
@@ -35,8 +48,8 @@ export function usePublicImage(id?: string | null, target?: React.RefObject<HTML
       observer?.disconnect();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id, target]);
-  return image?.id === id ? image?.url : undefined;
+  }, [id, target, withdrawn]);
+  return id && image?.id === id ? image : undefined;
 }
 
 export function BookCover({ title, imageUrl }: { title: string; imageUrl?: string }) {
@@ -55,7 +68,14 @@ export function BookCover({ title, imageUrl }: { title: string; imageUrl?: strin
 
 export function PublicCover({ book, shade }: { book: PublicBook; shade?: number }) {
   const target = useRef<HTMLSpanElement>(null);
-  const imageUrl = usePublicImage(book.cover_id, target);
+  const imageUrl = usePublicImage(book.cover_id, target)?.url;
+  useEffect(() => {
+    if (!imageUrl) return;
+    mounted.set(book, imageUrl);
+    return () => {
+      if (mounted.get(book) === imageUrl) mounted.delete(book);
+    };
+  }, [book, imageUrl]);
   const media = book.media_type ?? "book";
   if (media === "book" && !book.cover_id) return <Binding title={book.title} shade={shade} />;
   return (

@@ -219,3 +219,26 @@ test("batch edits preserve private kit progress and publication exposes only dis
   assert.deepEqual((await republished.json()).item.metadata, metadata);
   assert.deepEqual((await visitor(path)).item.metadata, display);
 });
+
+test("only a chosen kit display style is public, with reset independent of progress", async () => {
+  for (const style of ["sealed", "completed", 1, "__proto__"]) {
+    await request("POST", "/items", { ...kit, metadata: { display_style: style } }, 400);
+  }
+  await request(
+    "POST",
+    "/items",
+    { ...kit, media_type: "figure", metadata: { display_style: "case" } },
+    400,
+  );
+  const item = await create({ metadata: { ...metadata, display_style: "case" } });
+  const path = `/items/${item.id}`;
+  const publish = { visibility: "public", confirm_public: true, publish_signer: false };
+  await request("PATCH", path, { revision: 1, ...publish });
+  assert.deepEqual((await visitor(path)).item.metadata, { ...display, display_style: "case" });
+  await request("PATCH", path, { revision: 2, visibility: "private" });
+  await request("PATCH", path, { revision: 3, metadata: { display_style: "box" } });
+  assert.equal((await (await request("GET", path)).json()).item.metadata.display_style, "box");
+  await request("PATCH", path, { revision: 4, metadata: { display_style: null } });
+  await request("PATCH", path, { revision: 5, ...publish });
+  assert.deepEqual((await visitor("/index")).items[0].metadata, display);
+});

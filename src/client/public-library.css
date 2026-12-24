@@ -414,3 +414,7 @@ main:has(.library) {
 html:has(.library-detail[open]) {
   overflow: hidden;
 }
+
+.library-detail > p {
+  text-wrap: balance;
+}

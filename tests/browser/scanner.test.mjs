@@ -33,9 +33,20 @@ const copy = {
 async function open(
   t,
   width = 390,
-  { direct = false, replay = false, initial = [copy], googleBooks = false } = {},
+  {
+    direct = false,
+    replay = false,
+    initial = [copy],
+    googleBooks = false,
+    touch = false,
+    height = 760,
+  } = {},
 ) {
-  const page = await browser.newPage({ viewport: { width, height: 760 }, serviceWorkers: "block" });
+  const page = await browser.newPage({
+    viewport: { width, height },
+    hasTouch: touch,
+    serviceWorkers: "block",
+  });
   t.after(() => page.close());
   page.setDefaultTimeout(5000);
   const items = [...initial],
@@ -108,11 +119,13 @@ async function open(
   if (!direct) await button("扫码").click();
   const input = page.getByLabel("扫描或输入条码");
   const scan = async (value) => {
+    if (touch) await input.tap();
     await page.keyboard.type(value);
     await page.keyboard.press("Enter");
-    await page.locator(".scanner input:focus").waitFor();
+    if (!touch) await page.locator(".scanner input:focus").waitFor();
   };
-  await page.locator(".scanner input:focus").waitFor();
+  await input.waitFor();
+  if (!touch) await page.locator(".scanner input:focus").waitFor();
   t.after(() => assert.deepEqual(errors, []));
   return { page, button, scan, input, items, lookups, writes, assets, keys };
 }
@@ -278,6 +291,7 @@ test("direct scan waits for a camera click and reuses the queued UUID after a lo
   assert.equal(await page.locator("video").count(), 0);
   page.on("dialog", (dialog) => dialog.accept());
   await scan("96385074");
+  await page.getByLabel("藏品类别").selectOption("book");
   await button("核对登记").click();
   await page.locator('[name="title"]').fill("纸星");
   await button("保存藏品").click();
@@ -389,6 +403,7 @@ test("automatic lookup uses only opted-in new codes, skips copies and keeps the 
   await scan("4006381333931");
   await mode.selectOption("book");
   await scan("96385074");
+  assert.equal(await page.locator(".scanner li").first().getByLabel("藏品类别").inputValue(), "");
   await scan("9780306406157");
   await scan("9780804429573");
   await page.locator(".scan-found").waitFor();
@@ -397,7 +412,11 @@ test("automatic lookup uses only opted-in new codes, skips copies and keeps the 
   await page.locator(".scanner li").first().getByRole("button", { name: "核对登记" }).click();
   assert.equal(await page.locator('[name="title"]').inputValue(), "纸上的海");
   await button("关闭").click();
+  assert.equal(await mode.inputValue(), "book");
+  await button("关闭").click();
+  await button("扫码 (4)").click();
   assert.equal(await mode.inputValue(), "");
+  assert.deepEqual(lookups, [{ isbn: "9780804429573" }]);
   assert.deepEqual(writes, []);
 });
 
@@ -425,6 +444,7 @@ test("vinyl with ISBN digits shows distinct releases and does not preselect a pr
   assert.deepEqual(bodies, [{ vinyl: "9780804429573" }]);
   assert.equal(await page.locator(".scan-found b").innerText(), "海上灯火");
   assert.equal(await page.getByLabel(/选择入库/).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "确认入库", exact: true }).count(), 0);
   await page.locator(".scan-choices button").last().click();
   assert.equal(await page.locator("dialog select").first().inputValue(), "vinyl");
   assert.equal(await page.locator('[name="region"]').inputValue(), "乙");
@@ -473,6 +493,7 @@ test("a local list enriches matching scans only and requires per-item confirmati
   await page.getByText(/第 2 条/).waitFor();
   assert.equal(await page.locator(".scan-found").count(), 0);
   assert.equal(await page.getByLabel(/选择入库/).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "确认入库", exact: true }).count(), 0);
   await load([row]);
   await page.locator(".scan-found").waitFor();
   await load([{ ...row, title: "不可覆盖" }]);
@@ -513,8 +534,8 @@ test("a vinyl name preference stays editable and never replaces a manually enter
     }),
   );
   await scan("4006381333931");
+  await page.getByLabel("藏品类别").selectOption("vinyl");
   await button("核对登记").click();
-  await page.locator("dialog select").first().selectOption("vinyl");
   await button("查询黑胶").click();
   await page.getByText("原署名 · NIGHT JAR").waitFor();
   const name = page.locator('[name="creator"]');
@@ -675,8 +696,9 @@ test("a product scan keeps the owner's category and reports a verified title onl
     });
   });
   const select = page.locator(".scan-mode select");
-  await select.first().selectOption("product");
-  await select.last().selectOption("game");
+  await select.selectOption("product");
+  await button("游戏").click();
+  assert.equal(await select.inputValue(), "product");
   await scan("4006381333931");
   await page.getByText("UPCitemdb 同码").waitFor();
   await button("核对登记").click();
@@ -826,9 +848,10 @@ test("retry sends only the failed provider and preserves a previous result", asy
   await scan("9780804429573");
   await page.getByText(/Wikidata 超时/).waitFor();
   assert.equal(await page.getByLabel(/选择入库/).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "确认入库", exact: true }).count(), 0);
   page.on("dialog", (d) => d.accept());
   await page.getByRole("button", { name: /重试全部失败项/ }).click();
-  await page.getByLabel(/选择入库/).waitFor();
+  await page.getByRole("button", { name: "确认入库", exact: true }).waitFor();
   assert.equal(await page.locator(".scan-found b").innerText(), "林中");
   assert.deepEqual(sent, [
     { isbn: "9780804429573", multi: true, google: true },
@@ -895,4 +918,132 @@ test("switching back to local cancels a lookup until explicitly retried", async 
   assert.equal(count, 2);
   assert.equal(await mode.inputValue(), "");
   assert.deepEqual(writes, []);
+});
+
+test("touch layout keeps camera, album, entry and compact media in the first viewport without input focus", async (t) => {
+  for (const [width, height] of [
+    [320, 640],
+    [390, 844],
+  ]) {
+    const { page, scan, input, button, lookups } = await open(t, width, { touch: true, height });
+    const area = page.locator(".scanner .editor-content");
+    const box = await area.boundingBox();
+    assert.equal(await area.evaluate((el) => el.scrollTop), 0);
+    assert.equal(await input.evaluate((el) => document.activeElement === el), false);
+    const lock = await page.locator(".scan-lock").boundingBox();
+    assert.ok(lock.height <= 100);
+    for (const item of [button("开启相机"), button("从相册识码"), input]) {
+      const b = await item.boundingBox();
+      assert.ok(b.y >= box.y && b.y + b.height <= lock.y && b.y + b.height <= box.y + box.height);
+    }
+    await button("游戏").tap();
+    assert.equal(await input.evaluate((el) => document.activeElement === el), false);
+    await scan("4901234567894");
+    assert.equal(await input.evaluate((el) => document.activeElement === el), false);
+    assert.equal(
+      await area.evaluate((el) => el.scrollWidth),
+      await area.evaluate((el) => el.clientWidth),
+    );
+    assert.deepEqual(lookups, []);
+  }
+});
+
+test("an unknown JAN stays unclassified both locally and after an empty product lookup", async (t) => {
+  const { page, scan, button, writes, lookups } = await open(t, 390, { touch: true, height: 844 });
+  const requests = [];
+  await page.route("**/api/admin/scan/product", (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: { candidate: null, attempts: [{ source: "UPCitemdb", status: "missing" }] },
+    });
+  });
+  const mode = page.locator(".scan-mode select");
+  for (const source of ["", "product"]) {
+    await mode.selectOption(source);
+    await scan("4901234567894");
+    if (source) await page.getByText(/UPCitemdb 无匹配/).waitFor();
+    const category = page.getByLabel("藏品类别");
+    assert.equal(await category.inputValue(), "");
+    assert.equal(await button("核对登记").isDisabled(), true);
+    await category.selectOption("model_kit");
+    await button("核对登记").click();
+    assert.equal(await page.locator("dialog select").first().inputValue(), "model_kit");
+    await button("关闭").click();
+    await page.getByText("待核对 · 1").waitFor();
+    assert.equal(await mode.inputValue(), source);
+    await button("移除").click();
+  }
+  assert.deepEqual(requests, [{ code: "4901234567894" }]);
+  assert.deepEqual(lookups, []);
+  assert.deepEqual(writes, []);
+});
+
+test("UPCitemdb names including multiple choices require a deliberate category", async (t) => {
+  const { page, scan, button, writes } = await open(t, 390);
+  let multiple = false;
+  await page.route("**/api/admin/scan/product", (route) =>
+    route.fulfill({
+      json: {
+        source: "UPCitemdb",
+        attempts: [{ source: "UPCitemdb", status: "matched" }],
+        ...(multiple
+          ? { candidate: null, choices: [{ title: "青山" }, { title: "绿水" }] }
+          : { candidate: { title: "青山" } }),
+      },
+    }),
+  );
+  const mode = page.locator(".scan-mode select");
+  await mode.selectOption("product");
+  for (const several of [false, true]) {
+    multiple = several;
+    await scan("4901234567894");
+    await page.getByText(/UPCitemdb 同码/).waitFor();
+    assert.equal(await button("核对登记").isDisabled(), true);
+    assert.equal(await page.locator(".scan-choices").count(), 0);
+    assert.equal(
+      await page
+        .locator(".scan-found")
+        .getByText(/其他|盲盒/)
+        .count(),
+      0,
+    );
+    await page.getByLabel("藏品类别").selectOption("game");
+    if (several) {
+      await page.locator(".scan-choices summary").click();
+      await page.locator(".scan-choices button").first().click();
+    } else await button("核对登记").click();
+    assert.equal(await page.locator("dialog select").first().inputValue(), "game");
+    assert.equal(await page.locator("[name=title]").inputValue(), "青山");
+    await button("关闭").click();
+    await button("移除").click();
+  }
+  assert.deepEqual(writes, []);
+});
+
+test("one verified draft needs explicit confirmation and keeps this round's mode after saving", async (t) => {
+  const { page, scan, button, writes, lookups } = await open(t, 390, { touch: true, height: 844 });
+  const mode = page.locator(".scan-mode select");
+  await button("书籍").tap();
+  await mode.selectOption("book");
+  await scan("9780804429573");
+  const confirm = button("确认入库");
+  await confirm.waitFor();
+  const rect = await confirm.boundingBox();
+  const area = await page.locator(".scanner .editor-content").boundingBox();
+  assert.ok(rect.y + rect.height <= area.y + area.height);
+  assert.match(await page.locator(".scan-found").innerText(), /纸页社.*2020/);
+  assert.equal(writes.length, 0);
+  page.once("dialog", (d) => d.dismiss());
+  await confirm.click();
+  assert.equal(writes.length, 0);
+  page.once("dialog", (d) => d.accept());
+  await confirm.click();
+  await page.getByText(/已私密入库 1 件/).waitFor();
+  assert.deepEqual(lookups, [{ isbn: "9780804429573" }]);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].visibility, undefined);
+  assert.equal(await mode.inputValue(), "book");
+  assert.equal(await button("书籍").getAttribute("aria-pressed"), "true");
+  await button("黑胶").tap();
+  assert.equal(await mode.inputValue(), "");
 });

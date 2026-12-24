@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type CSSProperties, useState } from "react";
 import type { Book } from "../shared/books.ts";
 import { mediaNames } from "../shared/media.ts";
 import { StudyScene } from "./study-scene.tsx";
@@ -26,18 +26,26 @@ function PrintTitle({ title }: { title: string }) {
   );
 }
 
-function Artwork({ book, imageUrl }: Props) {
-  const [failed, setFailed] = useState<string>();
-  if (imageUrl?.startsWith("blob:") && failed !== imageUrl)
-    return (
-      <img
-        className="object-photo"
-        src={imageUrl}
-        alt=""
-        draggable={false}
-        onError={() => setFailed(imageUrl)}
-      />
-    );
+// Inspect only a small local sample. A failed read leaves the photo framed.
+function cutout(image: HTMLImageElement) {
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 32;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return false;
+    ctx.drawImage(image, 0, 0, 32, 32);
+    const pixels = ctx.getImageData(0, 0, 32, 32).data;
+    let clear = 0;
+    for (let i = 3; i < pixels.length; i += 4) {
+      if ((pixels[i] ?? 255) < 128 && ++clear >= 16) return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function Placeholder({ book }: Props) {
   if (book.media_type === "model_kit")
     return (
       <span className="kit-plan">
@@ -75,20 +83,6 @@ function Artwork({ book, imageUrl }: Props) {
       </span>
       <PrintTitle title={book.title} />
       <small>{book.creator || book.publisher_or_label || "COLOPHON"}</small>
-    </span>
-  );
-}
-
-function KitCase({ book, imageUrl }: Props) {
-  const { grade, scale } = book.metadata ?? {};
-  return (
-    <span className="kit-case" aria-hidden="true">
-      <span className="kit-glass">
-        <Artwork book={book} imageUrl={imageUrl} />
-      </span>
-      <span className="kit-plinth">
-        <span>{[grade, scale].filter(Boolean).join(" ") || mediaNames.model_kit}</span>
-      </span>
     </span>
   );
 }
@@ -148,20 +142,81 @@ function platformStyle(platform = "") {
 }
 
 export function MediaShell({ book, imageUrl, detail }: Props & { detail?: boolean }) {
-  if (book.media_type === "model_kit") return <KitCase book={book} imageUrl={imageUrl} />;
-  const { platform, has_obi } = book.metadata ?? {};
+  const [failed, setFailed] = useState<string>();
+  const [sample, setSample] = useState<{ item: string; ratio: number; transparent: boolean }>();
+  const src = imageUrl?.startsWith("blob:") && imageUrl !== failed ? imageUrl : undefined;
+  // Hold the measured shell while the same cover switches from thumbnail to full.
+  const photo = src && sample?.item === book.id ? sample : undefined;
+  const kit = book.media_type === "model_kit";
+  const figure = book.media_type === "figure";
+  const { platform, has_obi, grade, scale, display_style } = book.metadata ?? {};
   const game = book.media_type === "game";
   const vinyl = book.media_type === "vinyl";
+  const art = src ? (
+    <img
+      className="object-photo"
+      src={src}
+      alt=""
+      draggable={false}
+      onLoad={(event) => {
+        if (!figure && !kit && !game) return;
+        const image = event.currentTarget;
+        setSample({
+          item: book.id,
+          ratio: image.naturalWidth / image.naturalHeight,
+          transparent: !game && cutout(image),
+        });
+      }}
+      onError={() => setFailed(src)}
+    />
+  ) : (
+    <Placeholder book={book} />
+  );
+  if (kit) {
+    // Public presentation is based on the permitted photo and explicit style only.
+    const box =
+      photo && (display_style ? display_style === "box" : !photo.transparent && photo.ratio > 1);
+    return (
+      <span
+        className="kit-case"
+        aria-hidden="true"
+        data-style={box ? "box" : "case"}
+        data-cutout={photo?.transparent}
+        style={box && photo ? ({ "--kit-ratio": photo.ratio } as CSSProperties) : undefined}
+      >
+        <span className="kit-glass">{art}</span>
+        <span className="kit-plinth">
+          <span>{[grade, scale].filter(Boolean).join(" ") || mediaNames.model_kit}</span>
+        </span>
+      </span>
+    );
+  }
+  const framed = figure && !!src && !photo?.transparent;
   return (
     <span
       className={`media-shell ${detail ? "collector-frame" : "public-frame"}${vinyl ? " record-front" : ""}`}
       data-medium={book.media_type}
       data-platform={game ? platformStyle(platform) : undefined}
+      data-framed={framed || undefined}
+      style={
+        game && photo
+          ? ({ "--case-aspect": Math.min(1, Math.max(0.48, photo.ratio)) } as CSSProperties)
+          : undefined
+      }
       aria-hidden="true"
     >
-      {game && <span className="case-band">{platform || "游戏"}</span>}
-      <Artwork book={book} imageUrl={imageUrl} />
-      {book.media_type === "figure" && <span className="figure-plinth" />}
+      {game && !src && <span className="case-band">{platform || "游戏"}</span>}
+      {art}
+      {framed ? (
+        <span className="figure-plate">
+          {book.metadata?.character ||
+            book.metadata?.ip ||
+            book.metadata?.manufacturer ||
+            book.title}
+        </span>
+      ) : (
+        figure && <span className="figure-plinth" />
+      )}
       {vinyl && has_obi === true && (
         <span className="record-obi">{book.publisher_or_label || book.creator || book.title}</span>
       )}

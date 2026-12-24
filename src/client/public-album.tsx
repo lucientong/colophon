@@ -36,7 +36,7 @@ function Photo({ id, withdrawn, full = false }: PhotoProps & { full?: boolean })
   );
 }
 
-function Enlarged({ id, withdrawn, close }: PhotoProps & { close: () => void }) {
+export function Enlarged({ id, withdrawn, close }: PhotoProps & { close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current;

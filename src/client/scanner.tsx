@@ -15,7 +15,15 @@ import { type Mode, medium, suggestion, useScanLookup } from "./scan-lookup.ts";
 import { ScanPhoto } from "./scan-photo.tsx";
 import { batchReady, failedSources, possibleRecording } from "./scan-review.ts";
 
+// Desktop barcode readers act as a keyboard. Touch devices should only
+// bring up the software keyboard when the owner taps the input.
+function focusReader(input: HTMLInputElement | null) {
+  if (!window.matchMedia("(pointer: coarse)").matches) input?.focus({ preventScroll: true });
+}
+
 type Props = {
+  mode: Mode | "";
+  setMode: (mode: Mode | "") => void;
   lock: Media | "";
   setLock: (media: Media | "") => void;
   finishBatch: (message: string) => void;
@@ -31,6 +39,8 @@ type Props = {
 };
 
 export function Scanner({
+  mode,
+  setMode,
   lock,
   setLock,
   books,
@@ -45,7 +55,12 @@ export function Scanner({
   leave,
 }: Props) {
   const { signal } = session;
-  const { mode, jobs, change, enqueue, remove, retry } = useScanLookup(session, onExpire, setQueue);
+  const { jobs, change, enqueue, remove, retry } = useScanLookup(
+    session,
+    onExpire,
+    setMode,
+    setQueue,
+  );
   const listFile = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -54,9 +69,6 @@ export function Scanner({
   const [loading, setLoading] = useState(() => !library && readReferencePreference());
   const [camera, setCamera] = useState(false);
   const references = useMemo(() => referenceIndex(library?.rows ?? []), [library]);
-  const [product, setProduct] = useState<Media>(
-    lock && lock !== "book" && lock !== "vinyl" ? lock : "gacha",
-  );
   const matches = useMemo(() => indexBarcodes(books), [books]);
 
   const [selected, setSelected] = useState<string[]>([]);
@@ -78,13 +90,13 @@ export function Scanner({
   const booksAllowed = !lock || lock === "book";
   const recordsAllowed = !lock || lock === "vinyl";
 
-  async function confirmBatch() {
+  async function confirmBatch(entries: PendingScan[]) {
     if (
       busy.current ||
-      !checked.length ||
+      !entries.length ||
       jobs.length ||
       !window.confirm(
-        `确认将勾选的 ${checked.length} 件保存为已入库、私密收藏？\n${checked.map((e) => e.draft?.title).join("、")}`,
+        `确认将以下 ${entries.length} 件私密入库？\n${entries.map((e) => e.draft?.title).join("、")}`,
       )
     )
       return;
@@ -93,18 +105,18 @@ export function Scanner({
     setCamera(false);
     let saved = 0;
     try {
-      await saveScans(session, checked, onExpire, (id, warning) => {
+      await saveScans(session, entries, onExpire, (id, warning) => {
         if (!warning) saved++;
         setQueue((items) =>
           warning
             ? items.map((e) => (e.scanId === id ? { ...e, writeWarning: warning } : e))
             : items.filter((e) => e.scanId !== id),
         );
-        setMessage(`正在保存，已完成 ${saved} / ${checked.length}`);
+        setMessage(`正在保存，已完成 ${saved} / ${entries.length}`);
       });
       if (!signal.aborted)
         finishBatch(
-          `已私密入库 ${saved} 件。${saved < checked.length ? "其余条目保留，请核对后继续。" : ""}`,
+          `已私密入库 ${saved} 件。${saved < entries.length ? "其余条目保留，请核对后继续。" : ""}`,
         );
     } catch {
       setMessage("暂时无法复查馆藏，未写入，请稍后重试。");
@@ -113,10 +125,37 @@ export function Scanner({
       setSaving(false);
     }
   }
+  function classify(id: string, picked: Media) {
+    if (!Object.hasOwn(mediaNames, picked)) return;
+    setQueue((items) =>
+      items.map((item) => {
+        if (item.scanId !== id) return item;
+        if (item.lookupMode === "product" && (picked === "book" || picked === "vinyl")) {
+          // A product listing alone cannot identify a book edition or pressing.
+          return {
+            ...item,
+            medium: picked,
+            draft: undefined,
+            lookup: undefined,
+            lookupMode: undefined,
+            note: undefined,
+            source: undefined,
+          };
+        }
+        return {
+          ...item,
+          medium: picked,
+          draft: item.draft && { ...item.draft, media_type: picked },
+        };
+      }),
+    );
+    focusReader(field.current);
+  }
+
   function activate(next?: Library) {
     change("");
     setLibrary(next);
-    field.current?.focus();
+    focusReader(field.current);
     if (!next) return setMessage("已停用私有资料库，现有草稿保留。");
     const index = referenceIndex(next.rows);
     setQueue((items) =>
@@ -150,13 +189,13 @@ export function Scanner({
   useEffect(() => {
     const modal = dialog.current;
     modal?.showModal();
-    field.current?.focus();
+    focusReader(field.current);
     return () => modal?.close();
   }, []);
   const stop = useCallback((text: string) => {
     setCamera(false);
     setMessage(text);
-    field.current?.focus();
+    focusReader(field.current);
   }, []);
   const add = useCallback(
     (raw: string) => {
@@ -169,11 +208,11 @@ export function Scanner({
         setMessage(`${code.value} 已在队列，已忽略重复扫码。`);
       } else {
         seen.add(code.key);
-        const media = mode ? (mode === "product" ? product : medium(mode)) : lock || undefined;
         const eligible =
-          media === "book"
+          mode && medium(mode) === "book"
             ? code.kind.startsWith("ISBN")
             : code.key.length === 13 && code.value.length !== 8;
+        const media = lock || (mode && mode !== "product" && eligible ? medium(mode) : undefined);
         const entry: PendingScan = { ...code, scanId: scanId(), medium: media };
         const ref = references.get(code.key);
         if (!matches.has(code.key)) {
@@ -189,12 +228,12 @@ export function Scanner({
         }
         setQueue((items) => [entry, ...items]);
         setMessage(
-          `已加入 ${code.value} · ${matches.has(code.key) ? "馆内已有" : entry.draft ? "已匹配私有资料库" : "未找到同码藏品"}`,
+          `已加入 ${code.value} · ${matches.has(code.key) ? "馆内已有" : entry.draft ? "已匹配私有资料库" : "馆内暂无同码"}`,
         );
       }
       return true;
     },
-    [matches, setQueue, seen, mode, enqueue, references, product, lock],
+    [matches, setQueue, seen, mode, enqueue, references, lock],
   );
 
   async function loadDrafts(file: File) {
@@ -243,8 +282,62 @@ export function Scanner({
         </button>
       </div>
       <div className="editor-content" inert={saving}>
+        {camera && <Camera signal={signal} onRead={add} stop={stop} />}
+        <div className="scan-capture">
+          <button
+            className="primary"
+            type="button"
+            onClick={() => {
+              if (camera) stop("相机已关闭。");
+              else {
+                setCamera(true);
+                setMessage("将条码横放在画面中央，画面不会上传。");
+              }
+            }}
+          >
+            <svg
+              aria-hidden="true"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              fill="none"
+              strokeLinejoin="round"
+            >
+              <path d="M4 6.5h3l2-3h6l2 3h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-10a2 2 0 0 1 2-2Z" />
+              <circle cx="12" cy="13" r="4" />
+            </svg>
+            {camera ? "关闭相机" : "开启相机"}
+          </button>
+          {!camera && (
+            <ScanPhoto key={mode + lock} signal={signal} onRead={add} onMessage={setMessage} />
+          )}
+        </div>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const input = field.current;
+            if (!input) return;
+            if (add(input.value)) {
+              input.value = "";
+              input.blur();
+              focusReader(input);
+            } else input.select();
+          }}
+        >
+          <input
+            aria-label="扫描或输入条码"
+            ref={field}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="扫码枪回车或手输条码"
+          />
+          <button type="submit" className="primary">
+            加入
+          </button>
+        </form>
         <fieldset className="scan-lock" aria-label="本轮扫码媒介">
-          <span>本轮媒介</span>
           {(["", "book", "vinyl", "game", "model_kit", "figure", "gacha", "other"] as const).map(
             (m) => (
               <button
@@ -255,11 +348,14 @@ export function Scanner({
                 onClick={() => {
                   if (m !== lock) {
                     setLock(m);
-                    change("");
+                    const compatible =
+                      mode === "product"
+                        ? m !== "book" && m !== "vinyl"
+                        : mode && (!m || medium(mode) === m);
+                    if (!compatible) change("");
                     setMessage("");
-                    if (m && m !== "book" && m !== "vinyl") setProduct(m);
                   }
-                  field.current?.focus();
+                  focusReader(field.current);
                 }}
               >
                 {m ? mediaNames[m] : "自动"}
@@ -269,7 +365,7 @@ export function Scanner({
         </fieldset>
         <div className="scan-mode">
           <label>
-            扫码后
+            查询
             <select
               disabled={loading}
               value={mode}
@@ -277,7 +373,7 @@ export function Scanner({
                 const v = e.currentTarget.value;
                 change(Object.hasOwn(networks, v) ? (v as Mode) : "");
                 setMessage("");
-                field.current?.focus();
+                focusReader(field.current);
               }}
             >
               <option value="">仅查馆内</option>
@@ -293,101 +389,11 @@ export function Scanner({
               {recordsAllowed && <option value="vinyl">查黑胶 · MusicBrainz</option>}
             </select>
           </label>
-          {mode === "product" && !lock && (
-            <label>
-              商品类别
-              <select
-                value={product}
-                onChange={(e) => {
-                  change("product");
-                  setProduct(e.target.value as Media);
-                  field.current?.focus();
-                }}
-              >
-                {(["gacha", "model_kit", "game", "figure", "other"] as const).map((k) => (
-                  <option value={k} key={k}>
-                    {mediaNames[k]}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
           <p>
             {mode
-              ? `本轮新扫且未匹配的${medium(mode) === "book" ? " ISBN" : "商品条码"}会发送至 ${networks[mode].join("、")}。仅发送号码，离开扫码页停止查询。`
-              : "默认不外发条码。选择联网来源后，仅查询本轮新扫号码。"}
+              ? `本轮仅发送未匹配的${medium(mode) === "book" ? " ISBN" : "商品条码"}至 ${networks[mode].join("、")}。`
+              : "仅在本机查重。选择联网来源后才会发送条码。"}
           </p>
-        </div>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            const input = field.current;
-            if (!input) return;
-            if (add(input.value)) input.value = "";
-            else input.select();
-            input.focus();
-          }}
-        >
-          <input
-            aria-label="扫描或输入条码"
-            ref={field}
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="扫码枪回车或手输条码"
-          />
-          <button type="submit" className="primary">
-            加入
-          </button>
-        </form>
-        {camera && <Camera signal={signal} onRead={add} stop={stop} />}
-        <div className="scan-line">
-          <button
-            type="button"
-            onClick={() => {
-              if (camera) stop("相机已关闭。");
-              else {
-                setCamera(true);
-                setMessage("将条码横放在画面中央，画面不会上传。");
-              }
-            }}
-          >
-            {camera ? "关闭相机" : "开启相机"}
-          </button>
-          {!camera && (
-            <ScanPhoto
-              key={mode + lock + product}
-              signal={signal}
-              onRead={add}
-              onMessage={setMessage}
-            />
-          )}
-        </div>
-        <div className="scan-line scan-file" hidden={camera}>
-          <input
-            hidden
-            type="file"
-            ref={listFile}
-            accept=".json,application/json"
-            aria-label="选择清单文件"
-            onChange={(e) => {
-              const file = e.currentTarget.files?.[0];
-              e.currentTarget.value = "";
-              if (file) void loadDrafts(file);
-            }}
-          />
-          <button type="button" onClick={() => listFile.current?.click()}>
-            载入清单
-          </button>
-          <span>本机 JSON · 逐件确认后保存</span>
-        </div>
-        <div hidden={camera}>
-          <ScanCatalog
-            setLoading={setLoading}
-            library={library}
-            session={session}
-            onExpire={onExpire}
-            update={activate}
-          />
         </div>
         <p role="status">{message}</p>
         <p className="scan-warning">切到后台、刷新或退出会清空待核对队列。</p>
@@ -399,7 +405,7 @@ export function Scanner({
             </button>
           )}
         </div>
-        {!!ready.length && (
+        {ready.length > 1 && (
           <div className="scan-line scan-actions">
             <label>
               <input
@@ -413,7 +419,7 @@ export function Scanner({
               type="button"
               className="primary"
               disabled={!checked.length || !!jobs.length || loading || saving}
-              onClick={() => void confirmBatch()}
+              onClick={() => void confirmBatch(checked)}
             >
               批量确认入库（{checked.length}）
             </button>
@@ -430,10 +436,17 @@ export function Scanner({
                 : [];
             const failed = !!failedSources(code.lookup).length;
             const draft = code.draft;
+            const needsMedia =
+              !code.medium &&
+              !draft?.media_type &&
+              (code.lookupMode === "product" ||
+                !code.kind.startsWith("ISBN") ||
+                possibleRecording(code.key));
+            const quickSave = allowed && ready.length === 1;
             return (
               <li key={code.key}>
                 <div className="scan-line">
-                  {allowed && (
+                  {allowed && !quickSave && (
                     <input
                       aria-label={`选择入库 ${code.value}`}
                       type="checkbox"
@@ -456,7 +469,7 @@ export function Scanner({
                       seen.delete(code.key);
                       setQueue((items) => items.filter((item) => item.key !== code.key));
                       setMessage("已移除该条码。");
-                      field.current?.focus();
+                      focusReader(field.current);
                     }}
                   >
                     移除
@@ -478,6 +491,8 @@ export function Scanner({
                       {[
                         draft.media_type && mediaNames[draft.media_type],
                         draft.creator,
+                        draft.publisher_or_label,
+                        draft.release_year,
                         draft.edition_note,
                         code.source,
                         draft.metadata?.variants?.length
@@ -489,7 +504,28 @@ export function Scanner({
                     </p>
                   </div>
                 )}
-                {!!choices.length && (
+                {!copies.length && !pending && needsMedia && (
+                  <label className="scan-classify">
+                    藏品类别
+                    <select
+                      value=""
+                      disabled={loading}
+                      onChange={(event) =>
+                        classify(code.scanId, event.currentTarget.value as Media)
+                      }
+                    >
+                      <option value="" disabled>
+                        请选择媒介
+                      </option>
+                      {Object.entries(mediaNames).map(([key, name]) => (
+                        <option key={key} value={key}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {!needsMedia && !!choices.length && (
                   <details className="scan-choices">
                     <summary>按来源选择完整版本</summary>
                     {choices.map((choice, i) => (
@@ -568,7 +604,7 @@ export function Scanner({
                   </div>
                 ))}
                 {!copies.length && (
-                  <div className="scan-line">
+                  <div className="scan-line scan-review">
                     <span className={allowed ? "scan-green" : failed || draft ? "scan-amber" : ""}>
                       {allowed
                         ? "同码 · 待确认"
@@ -584,18 +620,55 @@ export function Scanner({
                     </span>
                     <button
                       type="button"
-                      className="primary"
-                      disabled={pending || loading || saving}
+                      className={quickSave ? undefined : "primary"}
+                      disabled={needsMedia || pending || loading || saving}
                       onClick={() => leave({ mode: "new", scan: code })}
                     >
                       核对登记
                     </button>
+                    {quickSave && (
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={!!jobs.length || loading || saving}
+                        onClick={() => void confirmBatch([code])}
+                      >
+                        确认入库
+                      </button>
+                    )}
                   </div>
                 )}
               </li>
             );
           })}
         </ol>
+        <div className="scan-line scan-file" hidden={camera}>
+          <input
+            hidden
+            type="file"
+            ref={listFile}
+            accept=".json,application/json"
+            aria-label="选择清单文件"
+            onChange={(e) => {
+              const file = e.currentTarget.files?.[0];
+              e.currentTarget.value = "";
+              if (file) void loadDrafts(file);
+            }}
+          />
+          <button type="button" onClick={() => listFile.current?.click()}>
+            载入清单
+          </button>
+          <span>本机 JSON · 逐件确认后保存</span>
+        </div>
+        <div hidden={camera}>
+          <ScanCatalog
+            setLoading={setLoading}
+            library={library}
+            session={session}
+            onExpire={onExpire}
+            update={activate}
+          />
+        </div>
       </div>
     </dialog>
   );

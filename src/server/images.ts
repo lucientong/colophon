@@ -2,6 +2,7 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { imageTypes, type PrivateImage } from "../shared/private-images.ts";
 import type { BookEnv } from "./books.ts";
+import { keepCurrentConsent } from "./grants.ts";
 import { webp } from "./webp.ts";
 
 type Bucket = {
@@ -151,7 +152,8 @@ async function write(
   ]);
   const item = itemResult?.results[0] as Item | undefined;
   if (!item) return c.json({ error: "not_found" }, 404);
-  if (item.visibility !== "private") return c.json({ error: "public_item" }, 409);
+  const publicAppend = item.visibility === "public" && !!upload && target === null;
+  if (item.visibility !== "private" && !publicAppend) return c.json({ error: "public_item" }, 409);
   if (item.revision !== revision) return c.json({ error: "revision_conflict" }, 409);
   const rows = oldResult?.results as (Pair & Omit<PrivateImage, "linked"> & { linked: number })[];
   const old = rows.find((row) => row.id === target);
@@ -161,8 +163,10 @@ async function write(
     return c.json({ error: "image_conflict" }, 409);
 
   const next = newImageKeys();
-  const guard = "EXISTS (SELECT 1 FROM items WHERE id=? AND revision=? AND visibility='private')";
-  const args = [id, revision];
+  // Scope each write to the exact visibility and revision observed before the
+  // bucket writes, even if the item changes while both renditions are in flight.
+  const guard = "EXISTS (SELECT 1 FROM items WHERE id=? AND revision=? AND visibility=?)";
+  const args = [id, revision, item.visibility];
   let change: ReturnType<typeof db.prepare>;
   if (!upload) {
     change = db
@@ -176,8 +180,8 @@ async function write(
       .bind(next.r2_key, next.thumb_r2_key, upload.caption, id, target, upload.type, ...args);
   } else {
     change = db
-      .prepare(`INSERT INTO item_images(id,item_id,image_type,caption,r2_key,thumb_r2_key)
- SELECT ?,?,?,?,?,? WHERE ${guard} RETURNING id`)
+      .prepare(`INSERT INTO item_images(id,item_id,image_type,caption,r2_key,thumb_r2_key,is_public)
+ SELECT ?,?,?,?,?,?,0 WHERE ${guard} RETURNING id`)
       .bind(
         crypto.randomUUID(),
         id,
@@ -208,8 +212,8 @@ async function write(
     const result = await db.batch([
       change,
       db
-        .prepare(`UPDATE items SET revision=revision+1, updated_at=CURRENT_TIMESTAMP
- WHERE id=? AND revision=? AND visibility='private' AND ${applied} RETURNING id`)
+        .prepare(`UPDATE items AS a SET ${publicAppend ? `${keepCurrentConsent},` : ""} revision=revision+1, updated_at=CURRENT_TIMESTAMP
+ WHERE id=? AND revision=? AND visibility=? AND ${applied} RETURNING id`)
         .bind(...args, id, upload ? next.r2_key : target),
       ...snapshot(db, id),
     ]);

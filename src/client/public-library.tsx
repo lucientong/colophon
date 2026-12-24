@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { type Media, mediaNames } from "../shared/media.ts";
 import { Desk, EmptyStudy } from "./exhibition.tsx";
 import { exhibitionState } from "./exhibition-state.ts";
-import { PublicAlbum } from "./public-album.tsx";
+import { Enlarged, PublicAlbum } from "./public-album.tsx";
 import {
   filterPublicBooks,
   loadPublicBooks,
@@ -11,18 +11,20 @@ import {
   type PublicDetail,
   publicMedia,
 } from "./public-books.ts";
-import { BookCover, usePublicImage } from "./public-cover.tsx";
+import { BookCover, mountedCover, usePublicImage } from "./public-cover.tsx";
 import { MediaDisplay } from "./public-media-display.tsx";
 import { ShelfWindow } from "./shelf-window.tsx";
 import "./public-library.css";
 
 function Detail({
   item,
+  thumbnail,
   close,
   withdrawn,
   photoWithdrawn,
 }: {
   item: PublicBook;
+  thumbnail?: string;
   close: () => void;
   withdrawn: () => void;
   photoWithdrawn: () => void;
@@ -64,7 +66,11 @@ function Detail({
     return () => controller.abort();
   }, [id, withdrawn, failed]);
 
-  const imageUrl = usePublicImage(book?.cover_id);
+  const full = usePublicImage(book?.cover_id, undefined, photoWithdrawn);
+  const imageUrl = full?.url;
+  // Drop the borrowed tile immediately if the detail no longer grants this cover.
+  const artwork =
+    !full && !failed && (!book || book.cover_id === item.cover_id) ? thumbnail : imageUrl;
   const media = (book ?? item).media_type ?? "book";
   const loading = failed ? (
     <>
@@ -93,16 +99,19 @@ function Detail({
           media === "book" ? "edition-close detail-actions" : "detail-actions public-close"
         }
       >
-        {media === "book" && imageUrl && (
+        {imageUrl && (
           <button type="button" onClick={() => setShowCover(!showCover)}>
-            {showCover ? "返回书页" : "查看封面"}
+            {media === "book" && showCover ? "返回书页" : "查看封面"}
           </button>
         )}
         <button type="button" onClick={close} aria-label="关闭详情">
           {media === "book" ? "合上书" : "关闭"}　×
         </button>
       </div>
-      {showCover && imageUrl && (
+      {showCover && media !== "book" && book?.cover_id && (
+        <Enlarged id={book.cover_id} withdrawn={photoWithdrawn} close={() => setShowCover(false)} />
+      )}
+      {showCover && media === "book" && imageUrl && (
         <img
           className="public-book-photo"
           src={imageUrl}
@@ -116,12 +125,12 @@ function Detail({
           page={page}
           setPage={setPage}
           withdrawn={photoWithdrawn}
-          cover={<BookCover title={book?.title ?? item.title} imageUrl={imageUrl} />}
+          cover={<BookCover title={book?.title ?? item.title} imageUrl={artwork} />}
         >
           {!book && loading}
           {book && media !== "book" && (
             <>
-              <MediaDisplay book={{ ...book, media_type: media }} imageUrl={imageUrl} />
+              <MediaDisplay book={{ ...book, media_type: media }} imageUrl={artwork} />
               {book.original_title && <p>{book.original_title}</p>}
               <p>
                 {[
@@ -176,7 +185,8 @@ export function PublicLibrary() {
 
   function open(id: string) {
     setActive(id);
-    setSelected(books?.find((book) => book.id === id));
+    const item = books?.find((book) => book.id === id);
+    setSelected(item && { item, thumbnail: mountedCover(item) });
     setNotice("");
   }
 
@@ -184,7 +194,7 @@ export function PublicLibrary() {
   const [failed, setFailed] = useState(false);
   const pending = useRef<AbortController | null>(null);
   const [notice, setNotice] = useState("");
-  const [selected, setSelected] = useState<PublicBook>();
+  const [selected, setSelected] = useState<{ item: PublicBook; thumbnail?: string }>();
   const [requestedMedia, setMedia] = useState<Media>();
   const [query, setQuery] = useState("");
   const [signed, setSigned] = useState(false);
@@ -411,7 +421,8 @@ export function PublicLibrary() {
       {selected && (
         <Detail
           photoWithdrawn={photoWithdrawn}
-          item={selected}
+          item={selected.item}
+          thumbnail={selected.thumbnail}
           close={() => setSelected(undefined)}
           withdrawn={withdrawn}
         />

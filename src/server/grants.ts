@@ -12,6 +12,13 @@ const current = `json_extract(a.extra_metadata,'${key}.item_id')=a.id
   AND json_extract(a.extra_metadata,'${key}.revision')=a.revision
   AND json_type(a.extra_metadata,'${key}.signature_ids')='array'
   AND json_type(a.extra_metadata,'${key}.image_ids')='array'`;
+// Only for appending a private image. The original public selection is unchanged.
+// Clear any stale consent rather than letting the next revision reactivate it.
+export const keepCurrentConsent = `extra_metadata=CASE
+  WHEN json_type(a.extra_metadata,'${key}') IS NULL THEN a.extra_metadata
+  WHEN a.visibility='public' AND ${current}
+    THEN json_set(a.extra_metadata,'${key}.revision',a.revision+1)
+  ELSE json_remove(a.extra_metadata,'${key}') END`;
 const signers = `SELECT value FROM json_each(a.extra_metadata,'${key}.signature_ids') WHERE type='text'`;
 export const fullSignature = `(${current} AND s.id IN (${signers}))`;
 const independent = "NOT EXISTS (SELECT 1 FROM signatures linked WHERE linked.image_id=p.id)";

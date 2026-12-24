@@ -24,6 +24,7 @@ import { BookEditor, type Selection } from "./editor.tsx";
 import { readOwnerView, remember } from "./preferences.ts";
 import { MediaShell } from "./public-media-display.tsx";
 import type { Library } from "./scan-catalog.tsx";
+import type { Mode } from "./scan-lookup.ts";
 import { Scanner } from "./scanner.tsx";
 import { ShelfSlots, type SlotStart } from "./shelf-slots.tsx";
 import study from "./study.svg";
@@ -222,6 +223,7 @@ export default function Bookshelf({
   );
   const [library, setLibrary] = useState<Library>();
   const [scanLock, setScanLock] = useState<Media | "">("");
+  const [scanMode, setScanMode] = useState<Mode | "">("");
   const [scanReport, setScanReport] = useState("");
   const [pending, setPending] = useState<PendingScan[]>([]);
   const [slots, setSlots] = useState<SlotStart>();
@@ -707,6 +709,8 @@ export default function Bookshelf({
         ))}
       {scanning && index && !slots && !selection && (
         <Scanner
+          mode={scanMode}
+          setMode={setScanMode}
           lock={scanLock}
           setLock={setScanLock}
           session={session}
@@ -724,6 +728,7 @@ export default function Bookshelf({
           leave={(next) => {
             setScanReport("");
             if (!next) {
+              setScanMode("");
               setScanLock("");
               setScanning(false);
               requestAnimationFrame(() => scanOpener.current?.focus());

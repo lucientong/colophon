@@ -79,7 +79,15 @@ test("thumbnails and details share shells and show only authorized artwork", asy
           imageUrl,
         }),
       );
-      assert.ok(html.includes(shell));
+      if (imageUrl === "blob:demo" && media_type === "game") {
+        assert.match(html, /data-platform=/);
+        assert.doesNotMatch(html, /case-band/);
+      } else if (imageUrl === "blob:demo" && media_type === "figure") {
+        assert.match(html, /figure-plate/);
+        assert.doesNotMatch(html, /figure-plinth/);
+      } else {
+        assert.ok(html.includes(shell), media_type);
+      }
       assert.equal(html.includes("object-photo"), imageUrl === "blob:demo");
       assert.doesNotMatch(html, /example.invalid|私人记录/);
     }

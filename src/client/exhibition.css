@@ -126,6 +126,9 @@
   color: var(--accent);
   letter-spacing: 0.16em;
 }
+.study-caption p {
+  text-wrap: balance;
+}
 .study-caption h2 {
   font-size: clamp(20px, 4vw, 26px);
   margin: 0.2rem 0;
@@ -377,6 +380,9 @@
 }
 .study-object-label {
   position: absolute;
+  left: 0;
+  text-align: center;
+  pointer-events: none;
   top: calc(100% + 8px + var(--recess, 0px));
   color: #fff3d9;
   text-shadow: 0 1px 2px #120803;
@@ -392,4 +398,49 @@
 
 .study-display .study-volume:has(.public-art[data-media="vinyl"]) {
   width: min(72cqw, 77cqh);
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 720px) {
+  .study-feature:not(:hover, :focus) .study-object-label {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .study-feature:is(:hover, :focus-visible) .study-object-label {
+    translate: 0 7px;
+  }
+}
+.study-feature .public-art[data-media="book"]:has(.photo-cover)::after,
+.study-volume .public-art[data-media="book"]:has(.photo-cover)::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  background:
+    linear-gradient(90deg, #10060044, #fff2 2%, #0003 5%, #fff1 6%, transparent 9%),
+    linear-gradient(119deg, #fff1ca0a, transparent 38%, #fffff70d 39%, transparent 68%);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"])
+    :is(.study-volume, .study-feature)
+    :is(.photo-cover, .object-photo) {
+    filter: brightness(0.94);
+  }
+}
+:root[data-theme="dark"] :is(.study-volume, .study-feature) :is(.photo-cover, .object-photo) {
+  filter: brightness(0.94);
+}
+
+/* The shelf edge already identifies the object on touch displays. */
+@media (hover: none), (pointer: coarse), (max-width: 719px) {
+  .study-feature .figure-plate {
+    width: 32%;
+    height: 2px;
+    margin: 3% auto;
+    padding: 0;
+    font-size: 0;
+    border: none;
+    background: linear-gradient(90deg, #988053, #f0d292 45%, #92764a);
+    box-shadow: 0 1px 1px #0006;
+  }
 }

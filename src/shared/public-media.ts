@@ -20,6 +20,11 @@ export function publicMetadata(media: Media, metadata?: Metadata): Metadata {
     if (typeof value === "string" && value.trim() && value.length <= 200 && !value.includes("\0"))
       out[key] = value.trim();
   }
+  if (
+    media === "model_kit" &&
+    (metadata.display_style === "box" || metadata.display_style === "case")
+  )
+    out.display_style = metadata.display_style;
   if (media === "vinyl" && typeof metadata.has_obi === "boolean") out.has_obi = metadata.has_obi;
   return out;
 }

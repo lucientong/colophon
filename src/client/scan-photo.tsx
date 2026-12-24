@@ -51,6 +51,20 @@ export function ScanPhoto({ signal, onRead, onMessage }: Props) {
         }}
       />
       <button type="button" disabled={busy} onClick={() => input.current?.click()}>
+        <svg
+          aria-hidden="true"
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          fill="none"
+          strokeLinejoin="round"
+        >
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <circle cx="9" cy="9" r="2" />
+          <path d="m3 18 5-5 3 3 5-6 5 5" />
+        </svg>
         {busy ? "识别中…" : "从相册识码"}
       </button>
     </>

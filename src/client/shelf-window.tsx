@@ -232,11 +232,7 @@ export function ShelfWindow({ books, current, catalog, mixed, dialog, open }: Pr
                 ) : (
                   <PublicCover book={book} shade={slot.shade} />
                 )}
-                {!catalog && book.cover_id && book.media_type && book.media_type !== "book" && (
-                  <span className="study-object-label">
-                    {mediaNames[book.media_type]} · {book.title}
-                  </span>
-                )}
+                {!catalog && !spine && <span className="study-object-label">{book.title}</span>}
                 {book.has_signed && <span className="library-seal">亲签</span>}
                 {catalog && (
                   <>

@@ -114,6 +114,45 @@
 .scan-found b {
   font: 600 18px / 1.5 var(--serif);
 }
+.scan-capture {
+  display: flex;
+  gap: 0.6rem;
+}
+.scanner .scan-capture button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding-inline: 0.25rem;
+  min-height: 48px;
+  font-weight: 600;
+  border: 1px solid var(--ink);
+  border-radius: 6px;
+}
+.scan-preview + .scan-capture {
+  margin-top: 0.5rem;
+}
+.scanner .scan-classify {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-bottom: 0.45rem;
+}
+.scanner .scan-classify select {
+  flex: 1;
+}
+.scan-review {
+  flex-wrap: wrap;
+}
+.scanner .scan-review span {
+  margin-right: auto;
+}
+.scan-review button:last-child {
+  margin-left: 0;
+}
+.scanner .scan-review button {
+  padding-inline: 0.65rem;
+}
 .scanner .scan-choices button {
   display: block;
   width: 100%;
@@ -147,7 +186,6 @@
 .scan-lookup .media-check {
   font-size: 14px;
 }
-.scan-lock,
 .scan-actions {
   display: flex;
   align-items: center;
@@ -155,16 +193,12 @@
   gap: 0.3rem 0.5rem;
   margin-bottom: 0.65rem;
 }
-.scanner .scan-lock span {
-  font-size: 14px;
-  color: var(--soft);
-}
 .book-editor.scanner .scan-lock button {
   font-size: 14px;
-  min-height: 36px;
-  padding: 0.35rem 0.65rem;
+  min-height: 40px;
+  padding: 0.25rem 0;
   border: 1px solid var(--rule);
-  border-radius: 6px;
+  border-radius: 1.3rem;
 }
 .book-editor.scanner .scan-lock button[aria-pressed="true"] {
   color: var(--accent);
@@ -202,8 +236,13 @@
 }
 
 .scanner fieldset.scan-lock {
-  padding: 0;
-  border: 0;
-  min-width: 0;
-  margin-inline: 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.35rem;
+  margin: 0.8rem 0;
+}
+
+@media (min-width: 620px) {
+  .scanner fieldset.scan-lock {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
 }

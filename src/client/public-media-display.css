@@ -363,6 +363,7 @@
   font: 600 21px var(--serif);
 }
 .object-caption p {
+  text-wrap: balance;
   color: var(--soft);
   font-size: 14px;
 }
@@ -515,4 +516,128 @@
   box-shadow:
     inset 0 1px #ffe9b4,
     0 1px 1px #100800;
+}
+
+/* A photographed sleeve already contains its platform branding. */
+.media-shell[data-platform]:has(.object-photo) {
+  aspect-ratio: var(--case-aspect, 0.65);
+  width: min(92%, calc(var(--case-aspect, 0.65) * 128cqw));
+  grid-template-rows: minmax(0, 1fr);
+  padding-block-start: min(1.5cqw, 1cqh);
+  background:
+    linear-gradient(112deg, #ffffff38, transparent 12%, #08000030 95%, #ffffff60), var(--plastic);
+}
+.collector-stage .media-shell[data-platform]:has(.object-photo) {
+  width: min(62cqw, calc(var(--case-aspect, 0.65) * 72cqh));
+}
+.media-shell[data-platform] .object-photo,
+.media-shell[data-medium="gacha"] .object-photo {
+  object-fit: contain;
+  background: transparent;
+}
+
+/* The projection is confined to the display object. Enlarged photos are untouched. */
+.media-shell:has(.object-photo)::after,
+.kit-glass:has(.object-photo)::after {
+  background: linear-gradient(119deg, #fff1ca0a, transparent 38%, #fffff70d 39%, transparent 68%);
+  box-shadow:
+    inset 0 1px 1px #ffffff56,
+    inset -1px -1px 2px #20150655;
+  pointer-events: none;
+}
+.media-shell[data-framed] {
+  grid-template-rows: minmax(0, 1fr) auto;
+  padding: 5% 5% 3%;
+  gap: 3%;
+  background: linear-gradient(125deg, #485658, #1d282a 55%, #34403d);
+  border: 1px solid #95815e;
+  box-shadow:
+    inset 0 0 0 2px #23302d,
+    inset 0 0 0 3px #dac39466,
+    1px 5px 10px #180e026b;
+}
+.media-shell[data-framed] .object-photo {
+  box-sizing: border-box;
+  padding: 3%;
+  background: #e2d9c6;
+  box-shadow:
+    inset 1px 2px 2px #130a0459,
+    0 1px #fff3;
+}
+.figure-plate {
+  justify-self: center;
+  box-sizing: border-box;
+  max-width: 96%;
+  padding: 0 0.7em;
+  font: 600 clamp(10px, 7cqw, 16px) / 1.55 var(--serif);
+  color: #efdfbc;
+  border-top: 1px solid #e6c99866;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.media-shell[data-medium="figure"]:where(:not([data-framed])) .object-photo {
+  z-index: 1;
+  object-position: center bottom;
+  translate: 0 6%;
+  filter: drop-shadow(0 1.2cqw 1cqw #060c1394);
+}
+.kit-case[data-cutout="true"]:where([data-style="case"]) .kit-glass {
+  background:
+    linear-gradient(#dbfff011 1px, transparent 1px) 50% 50% / 6cqw 6cqw,
+    linear-gradient(90deg, #dbfff011 1px, transparent 1px) 50% 50% / 6cqw 6cqw,
+    radial-gradient(ellipse at 50% 5%, #50736c, #132e30 88%);
+}
+.kit-case[data-cutout="true"] .object-photo {
+  object-position: center bottom;
+  background: transparent;
+  filter: drop-shadow(0 1cqw 1cqw #0e1819a1);
+}
+
+/* Match the box face to the whole photograph and place its folded edge below it. */
+.kit-case[data-style="box"] {
+  position: relative;
+  width: min(98%, calc(112cqw * var(--kit-ratio)));
+  height: auto;
+  aspect-ratio: var(--kit-ratio);
+  grid-template-rows: minmax(0, 1fr);
+  margin-bottom: 11%;
+  border-radius: 2px;
+  background: #f5ecdc;
+  box-shadow: -3px 5px 5px #160c0666;
+}
+.collector-stage .kit-case[data-style="box"] {
+  position: absolute;
+  width: min(80cqw, calc(63cqh * var(--kit-ratio)));
+  margin-bottom: 0;
+  bottom: 23%;
+  transform: translateX(-50%) perspective(960px) rotateX(-3deg) rotateY(-7deg);
+}
+.kit-case[data-style="box"] .kit-glass {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  overflow: hidden;
+}
+.kit-case[data-style="box"] .kit-plinth {
+  position: absolute;
+  top: 100%;
+  width: 100%;
+  height: clamp(14px, 11cqw, 28px);
+  box-sizing: border-box;
+  padding-inline: 4%;
+  background: linear-gradient(90deg, #202527 0 4%, #475158 4.5%, #1d252b 96%, #0f171e 97%);
+  border-top: 1px solid #f9f0de8c;
+  border-radius: 0 0 2px 2px;
+}
+.kit-case[data-style="box"] .kit-plinth span {
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #f2d7a7;
+  font-size: clamp(9px, 7cqw, 16px);
+  box-shadow: none;
 }

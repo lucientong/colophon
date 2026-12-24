@@ -16,6 +16,7 @@ export const publicBooks = new Hono<Env>();
 const attributes = Object.entries(publicTextKeys).flatMap(([media, keys]) => {
   const cols: string[] = [...keys];
   if (media === "vinyl") cols.push("has_obi");
+  if (media === "model_kit") cols.push("display_style");
   if (!cols.length) return [];
   return [
     `WHEN '${media}' THEN json_object(${cols.map((key) => `'${key}', a.extra_metadata -> '$.${key}'`).join(",")})`,
