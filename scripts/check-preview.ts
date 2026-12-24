@@ -11,6 +11,8 @@ const secrets = [
   "OWNER_EMAIL",
   "CSRF_SECRET",
   "GOOGLE_BOOKS_API",
+  "GEMINI_API_KEY",
+  ...(process.env.PREVIEW_DISCOGS === "1" ? ["DISCOGS_TOKEN"] : []),
 ];
 if (
   config.buildContext.mode !== "cf-preview" ||

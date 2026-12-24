@@ -21,13 +21,32 @@ export function parseTags(value: string) {
   );
 }
 
-import { type Book, type BookInput, bookStatuses, bookTextLimits } from "../shared/books.ts";
+import {
+  type Book,
+  type BookInput,
+  bookStatuses,
+  bookTextLimits,
+  isFormer,
+} from "../shared/books.ts";
 
 import { matchesCode } from "../shared/search.ts";
 
-export const statusNames = { owned: "已入库", preorder: "在途", wishlist: "心愿单" };
+export const statusNames = {
+  owned: "已入库",
+  lent: "已借出",
+  preorder: "在途",
+  wishlist: "心愿单",
+  sold: "已转售",
+  gifted: "已赠出",
+};
 
-export type Session = { googleBooks?: boolean; csrfToken: string; signal: AbortSignal };
+export type Session = {
+  googleBooks?: boolean;
+  gemini?: boolean;
+  discogs?: boolean;
+  csrfToken: string;
+  signal: AbortSignal;
+};
 
 export function createShelfNotice(show: (text: string) => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -42,7 +61,7 @@ export function createShelfNotice(show: (text: string) => void) {
 }
 
 export function kitProgressInput(fields: FormData) {
-  const owned = fields.get("status") === "owned";
+  const owned = ["owned", "lent", "sold", "gifted"].includes(String(fields.get("status")));
   const selected = fields.getAll("techniques");
   const statuses = Object.keys(kitStatuses) as KitStatus[];
   const techniques = Object.keys(kitTechniques) as KitTechnique[];
@@ -56,14 +75,16 @@ export function kitProgressInput(fields: FormData) {
 
 export function copyStatus(book: Book) {
   const status = statusNames[book.status];
-  if (book.media_type !== "model_kit" || book.status !== "owned") return status;
+  if (book.media_type !== "model_kit" || book.status === "preorder" || book.status === "wishlist")
+    return status;
   const progress = book.metadata?.build_status;
   return `${status} · ${progress ? kitStatuses[progress] : "进度未登记"}`;
 }
 
 export function matchesKitProgress(book: Book, progress: string) {
   if (!progress) return true;
-  if (book.media_type !== "model_kit" || book.status !== "owned") return false;
+  if (book.media_type !== "model_kit" || book.status === "preorder" || book.status === "wishlist")
+    return false;
   if (progress === "backlog") return isKitBacklog(book);
   if (progress === "unset") return !book.metadata?.build_status;
   return book.metadata?.build_status === progress;
@@ -193,7 +214,7 @@ export function groupMatches(books: Book[], query: string) {
 }
 
 export function canPublishBook(book: Book) {
-  return book.visibility === "private";
+  return book.visibility === "private" && !isFormer(book.status);
 }
 
 export function canPublishSigner(book: Book) {
@@ -236,7 +257,14 @@ export function visibilityPatch(book: Book, publishSigner = false, coverId?: str
 }
 
 export function batchVisibilityPatch(books: Book[], visibility: Book["visibility"]) {
-  if (!books.length || books.length > 100 || books.some((book) => book.visibility === visibility))
+  if (
+    !books.length ||
+    books.length > 100 ||
+    books.some(
+      (book) =>
+        book.visibility === visibility || (visibility === "public" && !canPublishBook(book)),
+    )
+  )
     throw new Error("Invalid visibility selection");
   return {
     items: books.map(({ id, revision }) => ({ id, revision })),

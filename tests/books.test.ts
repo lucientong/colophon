@@ -149,7 +149,7 @@ test("unexpected, read-only, empty or invalid fields fail before writing", async
     {},
     { title: " " },
     { title: "书\0名" },
-    { title: "书", status: "lent" },
+    { title: "书", status: "returned" },
     { title: "书", release_year: 2001.1 },
     { title: "书", visibility: "public" },
     { title: "书", revision: 1 },
@@ -974,4 +974,151 @@ test("batch guard fails closed on malformed flags, missing scan keys and invalid
     400,
   );
   assert.equal(db.prepare("SELECT count(*) AS n FROM items").get()?.n, 0);
+});
+
+test("owner lifecycle accepts only the details belonging to the selected state", async () => {
+  const item = await add({
+    status: "lent",
+    lifecycle: { borrower: " 小周 ", lent_date: "2024-02-29" },
+  });
+  assert.deepEqual(item.lifecycle, { borrower: "小周", lent_date: "2024-02-29" });
+  const path = `/items/${item.id}`;
+  for (const fields of [
+    { lifecycle: { borrower: "借阅人" } },
+    { status: "owned", lifecycle: { borrower: "借阅人" } },
+    { status: "lent", lifecycle: { lent_date: "2025-02-29" } },
+    { status: "sold", lifecycle: { amount_minor: -1 } },
+    { status: "sold", lifecycle: { amount_minor: 100.1 } },
+    { status: "sold", lifecycle: { recipient: "赠予对象" } },
+    { status: "gifted", lifecycle: { amount_minor: 0 } },
+    { status: "gifted", lifecycle: { memo: "x".repeat(1001) } },
+    { status: "gifted", lifecycle: { disposed_date: "2024-04-31" } },
+    { status: "lent", lifecycle: null },
+    { metadata: { _colophon_lifecycle_v1: { status: "lent" } } },
+  ]) {
+    await request("POST", "/items", { title: "无效", ...fields }, 400);
+    await request("PATCH", path, { revision: 1, ...fields }, 400);
+  }
+  assert.deepEqual((await (await request("GET", "/items")).json()).items, [item]);
+  const same = await request("PATCH", path, { revision: 1, status: "lent", title: "修改书名" });
+  assert.deepEqual((await same.json()).item.lifecycle, item.lifecycle);
+  const gift = { recipient: "小林", disposed_date: "2026-12-24", memo: "归乡留念" };
+  const moved = (
+    await (
+      await request("PATCH", path, {
+        revision: 2,
+        status: "gifted",
+        lifecycle: gift,
+        aliases: "别名",
+        tags: ["念"],
+      })
+    ).json()
+  ).item;
+  assert.deepEqual(moved.lifecycle, gift);
+  assert.equal(moved.aliases, "别名");
+  assert.equal(copyBook(moved).lifecycle, undefined);
+  assert.equal(copyBook(moved).status, "owned");
+  assert.equal(JSON.stringify(publicBookFields(moved)).includes("归乡留念"), false);
+  const sold = (
+    await (
+      await request("PATCH", path, { revision: 3, status: "sold", lifecycle: { amount_minor: 0 } })
+    ).json()
+  ).item;
+  assert.deepEqual(sold.lifecycle, { amount_minor: 0 });
+  assert.doesNotMatch(
+    String(db.prepare("SELECT extra_metadata FROM items").get()?.extra_metadata),
+    /小林|小周|归乡留念/,
+  );
+});
+
+test("loans preserve authorized photos and slot, disposal atomically revokes and detaches", async () => {
+  const item = await add({ signer_name: "林风" });
+  const path = `/items/${item.id}`;
+  db.exec(`INSERT INTO shelf_slots(id,code,name) VALUES('s','01','东架');
+    UPDATE items SET shelf_slot_id='s';
+    INSERT INTO item_images(id,item_id,image_type,r2_key,thumb_r2_key)
+      SELECT 'pic',id,'signature','full','thumb' FROM items;
+    UPDATE signatures SET inscription='春雨',image_id='pic';`);
+  await request("PATCH", path, publish(1, false));
+  await request("PATCH", `${path}/grants`, {
+    revision: 2,
+    confirm_public: true,
+    image_ids: ["pic"],
+    signature_ids: [`manual:${item.id}`],
+  });
+  const before = await visitor(path);
+  assert.equal(before.item.signatures[0].inscription, "春雨");
+  const lifecycle = { borrower: "私密借阅者", lent_date: "2026-01-30" };
+  await request("PATCH", path, { revision: 3, status: "lent", lifecycle, notes: "并发编辑" }, 409);
+  const loan = (
+    await (await request("PATCH", path, { revision: 3, status: "lent", lifecycle })).json()
+  ).item;
+  assert.equal(loan.status, "lent");
+  assert.equal(loan.visibility, "public");
+  assert.equal(loan.shelf_slot_id, "s");
+  assert.deepEqual(loan.lifecycle, lifecycle);
+  assert.deepEqual(await visitor(path), before);
+  for (const endpoint of ["/index", "/items", path])
+    assert.doesNotMatch(
+      JSON.stringify(await visitor(endpoint)),
+      /私密借阅者|2026-01-30|lent|borrower|lifecycle/,
+    );
+  await request("PATCH", path, { revision: 3, status: "gifted", lifecycle: {} }, 409);
+  const returned = (
+    await (await request("PATCH", path, { revision: 4, status: "owned", lifecycle: {} })).json()
+  ).item;
+  assert.equal(returned.lifecycle, undefined);
+  assert.equal(returned.shelf_slot_id, "s");
+  assert.deepEqual(await visitor(path), before);
+  const sold = (
+    await (
+      await request("PATCH", path, {
+        revision: 5,
+        status: "sold",
+        lifecycle: { disposed_date: "2026-04-30", amount_minor: 1080 },
+      })
+    ).json()
+  ).item;
+  assert.equal(sold.visibility, "private");
+  assert.equal(sold.shelf_slot_id, null);
+  assert.equal(sold.status, "sold");
+  await visitor(path, 404);
+  await visitor("/images/pic?size=thumb", 404);
+  assert.equal(db.prepare("SELECT is_public FROM signatures").get()?.is_public, 0);
+  assert.equal(db.prepare("SELECT is_public FROM item_images").get()?.is_public, 0);
+  await request("PATCH", path, publish(6, false), 409);
+  const second = await add();
+  const items = [
+    { id: item.id, revision: 6 },
+    { id: second.id, revision: 1 },
+  ];
+  await request("PATCH", "/batch", { items, visibility: "public", confirm_public: true }, 409);
+  assert.deepEqual((await visitor("/index")).items, []);
+  await request("PATCH", path, { revision: 6, status: "owned" });
+  await request("PATCH", path, publish(7, false));
+  const fresh = (await visitor(path)).item;
+  assert.equal(fresh.has_signed, false);
+  assert.equal(fresh.images, undefined);
+  assert.deepEqual(fresh.signatures, []);
+});
+
+test("historical copies are searchable after current copies and still block unattended duplicates", async () => {
+  const identifier_value = "9780306406157";
+  const current = await add({ identifier_value, status: "lent", lifecycle: { borrower: "海霞" } });
+  const former = await add({
+    identifier_value,
+    status: "gifted",
+    lifecycle: { recipient: "清风", memo: "毕业纪念" },
+  });
+  const index = (await (await request("GET", "/index")).json()).items;
+  const lookup = createBookSearch(index);
+  for (const term of ["雾港", identifier_value]) assert.deepEqual(lookup(term), [current, former]);
+  assert.deepEqual(lookup("海霞"), [current]);
+  assert.deepEqual(lookup("清风 毕业纪念"), [former]);
+  await request("DELETE", `/items/${current.id}`, { revision: 1 }, 204);
+  assert.equal((await batchScan(identifier_value)).status, 409);
+  const copy = await add({ ...copyBook(former) });
+  assert.equal(copy.status, "owned");
+  assert.equal(copy.lifecycle, undefined);
+  assert.deepEqual((await (await request("GET", `/items/${former.id}`)).json()).item, former);
 });

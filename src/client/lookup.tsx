@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { LookupResult, LookupSource } from "../shared/lookup.ts";
+import type { Media } from "../shared/media.ts";
 import { barcode } from "./barcodes.ts";
 import type { Session } from "./books.ts";
 import { type Completion, fieldName } from "./lookup-fields.tsx";
+import { SearchEntry } from "./search-entry.tsx";
 
 export const networks = {
   book: ["Open Library"],
@@ -13,6 +15,10 @@ export const networks = {
   product: ["UPCitemdb"],
 } as const;
 export type Mode = keyof typeof networks;
+export function sourcesFor(mode: Mode, session: Session): readonly LookupSource[] {
+  return mode === "records" && session.discogs ? [...networks.records, "Discogs"] : networks[mode];
+}
+
 export function lookupNote(result: LookupResult) {
   const labels = {
     weak: "无同码证据",
@@ -22,7 +28,15 @@ export function lookupNote(result: LookupResult) {
     limited: "限流",
     unavailable: "暂不可用",
   };
-  return result.attempts?.map((a) => `${a.source} ${labels[a.status]}`).join(" · ") ?? "";
+  return (
+    result.attempts
+      ?.map((a) =>
+        a.source === "Gemini" && a.status === "weak"
+          ? "Gemini 仅供参考"
+          : `${a.source} ${labels[a.status]}`,
+      )
+      .join(" · ") ?? ""
+  );
 }
 export async function requestLookup(
   media: Mode,
@@ -35,7 +49,7 @@ export async function requestLookup(
   const vinyl = media === "vinyl" || media === "records";
   const product = media === "product";
   const multi = media === "booksGoogle" || media === "books" || media === "records";
-  const sources: readonly LookupSource[] = networks[media];
+  const sources = sourcesFor(media, session);
   const allowed = multi && retrySources ? retrySources : sources;
   if (
     !allowed.length ||
@@ -43,30 +57,51 @@ export async function requestLookup(
     (allowed.includes("Google Books") && !session.googleBooks)
   )
     throw new Error("unexpected source");
+  const body = product
+    ? { code: isbn }
+    : {
+        [vinyl ? "vinyl" : "isbn"]: isbn,
+        ...(multi
+          ? {
+              multi: true,
+              ...(retrySources || allowed.includes("Discogs")
+                ? { sources: allowed }
+                : media === "booksGoogle"
+                  ? { google: true }
+                  : {}),
+            }
+          : {}),
+      };
+  return query(product ? "product" : "lookup", body, allowed, session, signal, onExpire);
+}
+
+export async function requestGemini(
+  code: string,
+  media: Media,
+  session: Session,
+  signal: AbortSignal,
+  onExpire: () => void,
+) {
+  if (!session.gemini) throw new Error("not configured");
+  return query("gemini", { code, media }, ["Gemini"], session, signal, onExpire);
+}
+
+async function query(
+  endpoint: "gemini" | "product" | "lookup",
+  body: object,
+  allowed: readonly LookupSource[],
+  session: Session,
+  signal: AbortSignal,
+  onExpire: () => void,
+): Promise<LookupResult> {
   const abort = AbortSignal.any([session.signal, signal, AbortSignal.timeout(10000)]);
-  const response = await fetch(product ? "/api/admin/scan/product" : "/api/admin/scan/lookup", {
+  const response = await fetch(`/api/admin/scan/${endpoint}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-CSRF-Token": session.csrfToken },
     cache: "no-store",
     redirect: "error",
     signal: abort,
-    body: JSON.stringify(
-      product
-        ? { code: isbn }
-        : {
-            [vinyl ? "vinyl" : "isbn"]: isbn,
-            ...(multi
-              ? {
-                  multi: true,
-                  ...(retrySources
-                    ? { sources: retrySources }
-                    : media === "booksGoogle"
-                      ? { google: true }
-                      : {}),
-                }
-              : {}),
-          },
-    ),
+    body: JSON.stringify(body),
   });
   abort.throwIfAborted();
   if (response.status === 401 || response.status === 403) onExpire();
@@ -77,15 +112,34 @@ export async function requestLookup(
     (result.candidate?.source && !allowed.includes(result.candidate.source)) ||
     ("source" in result && !allowed.includes(result.source)) ||
     result.attempts?.some((a) => !allowed.includes(a.source)) ||
-    ("choices" in result && result.choices.some((c) => c.source && !allowed.includes(c.source)))
+    ("choices" in result && result.choices.some((c) => c.source && !allowed.includes(c.source))) ||
+    (endpoint === "gemini"
+      ? !!result.candidate || "choices" in result || result.attempts?.length !== 1
+      : !!result.guidance)
   )
     throw new Error("unexpected source");
   return result;
 }
 
-function sourceLink(source: LookupSource, url: string | undefined, isbn: string) {
+export function DiscogsLink({ code }: { code: string }) {
+  if (!/^\d{13}$/.test(code)) return null;
+  return (
+    <a
+      className="discogs-lookup"
+      target="_blank"
+      rel="noreferrer noopener"
+      href={`https://www.discogs.com/search/?type=release&barcode=${code}`}
+    >
+      在 Discogs 核对发行版 ↗
+    </a>
+  );
+}
+
+export function sourceLink(source: LookupSource, url: string | undefined, isbn: string) {
   if (source === "Open Library") return `https://openlibrary.org/isbn/${isbn}`;
   if (!url) return;
+  if (source === "Discogs" && /^https:\/\/www\.discogs\.com\/release\/[1-9]\d*$/.test(url))
+    return url;
   if (source === "MusicBrainz" && /^https:\/\/musicbrainz\.org\/release\/[0-9a-f-]{36}$/i.test(url))
     return url;
   if (source === "Wikidata" && /^https:\/\/www\.wikidata\.org\/wiki\/Q\d+$/.test(url)) return url;
@@ -173,7 +227,7 @@ export function Lookup({
       {canQuery && !hideQuery && (
         <div className="lookup-query">
           <p>
-            查询会将{vinyl ? "条码" : " ISBN"} {isbn} 发送给 {networks[mode].join("、")}
+            查询会将{vinyl ? "条码" : " ISBN"} {isbn} 发送给 {sourcesFor(mode, session).join("、")}
             ，仅填入空白项。
           </p>
           <div className="lookup-actions">
@@ -187,7 +241,7 @@ export function Lookup({
                   if (!e.target.checked) setGoogle(false);
                 }}
               />
-              同时查 Wikidata
+              同时查 Wikidata{vinyl && session.discogs && "、Discogs"}
             </label>
             {!vinyl && session.googleBooks && (
               <label className="media-check">
@@ -214,6 +268,8 @@ export function Lookup({
           <p role="status">{message}</p>
         </div>
       )}
+      {vinyl && !session.discogs && <DiscogsLink code={isbn} />}
+      {result?.guidance && <SearchEntry result={result} />}
       {count > 0 && (
         <div className="lookup-applied">
           <span role="status">

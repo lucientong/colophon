@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Book } from "../shared/books.ts";
+import { type Book, isFormer } from "../shared/books.ts";
 import { type Media, mediaNames, progress } from "../shared/media.ts";
 import { barcode, indexBarcodes, type PendingScan, scanId } from "./barcodes.ts";
 import { copyStatus, type Session } from "./books.ts";
 import { Camera } from "./camera.tsx";
 import type { Selection } from "./editor.tsx";
-import { networks } from "./lookup.tsx";
+import { statusSummary } from "./lifecycle.tsx";
+import { DiscogsLink, networks, sourceLink, sourcesFor } from "./lookup.tsx";
 import { readReferencePreference } from "./preferences.ts";
 import { lookupRows } from "./review-lookup.ts";
 import { saveScans } from "./scan-batch.ts";
@@ -13,7 +14,14 @@ import { type Library, ScanCatalog } from "./scan-catalog.tsx";
 import { referenceIndex, scanDrafts } from "./scan-drafts.ts";
 import { type Mode, medium, suggestion, useScanLookup } from "./scan-lookup.ts";
 import { ScanPhoto } from "./scan-photo.tsx";
-import { batchReady, failedSources, possibleRecording } from "./scan-review.ts";
+import {
+  batchReady,
+  failedSources,
+  interrupted,
+  possibleRecording,
+  retrySources,
+} from "./scan-review.ts";
+import { SearchEntry } from "./search-entry.tsx";
 
 // Desktop barcode readers act as a keyboard. Touch devices should only
 // bring up the software keyboard when the owner taps the input.
@@ -22,6 +30,8 @@ function focusReader(input: HTMLInputElement | null) {
 }
 
 type Props = {
+  smart: boolean;
+  setSmart: (enabled: boolean) => void;
   mode: Mode | "";
   setMode: (mode: Mode | "") => void;
   lock: Media | "";
@@ -39,6 +49,8 @@ type Props = {
 };
 
 export function Scanner({
+  smart,
+  setSmart,
   mode,
   setMode,
   lock,
@@ -55,12 +67,14 @@ export function Scanner({
   leave,
 }: Props) {
   const { signal } = session;
-  const { jobs, change, enqueue, remove, retry } = useScanLookup(
-    session,
-    onExpire,
-    setMode,
-    setQueue,
-  );
+  const {
+    waiting,
+    change: switchMode,
+    enqueue,
+    remove,
+    retry,
+    stopSuggestions,
+  } = useScanLookup(session, onExpire, setMode, setQueue);
   const listFile = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -74,18 +88,30 @@ export function Scanner({
   const [selected, setSelected] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
-  const jobsById = new Set(jobs.map((j) => j.scanId));
+  const canEnrich =
+    !!session.gemini &&
+    (mode === "books" ||
+      mode === "booksGoogle" ||
+      mode === "records" ||
+      (mode === "product" && !!lock));
+  const enrich = canEnrich && smart;
+
+  function change(next: Mode | "") {
+    if (!next || next === "book" || next === "vinyl" || (next === "product" && !lock))
+      setSmart(false);
+    switchMode(next);
+  }
+  // Only structured sources can affect a draft. A separate read-only reference never holds a save.
   const ready = queue.filter(
-    (e) => !matches.has(e.key) && !jobsById.has(e.scanId) && batchReady(e),
+    (e) =>
+      !matches.has(e.key) &&
+      (!waiting.has(e.scanId) || waiting.get(e.scanId)?.[0] === "Gemini") &&
+      batchReady(e),
   );
   const readyIds = new Set(ready.map((e) => e.scanId));
   const checked = ready.filter((e) => selected.includes(e.scanId));
   const retryable = queue.filter(
-    (e) =>
-      !matches.has(e.key) &&
-      !jobsById.has(e.scanId) &&
-      e.lookupMode &&
-      (!e.lookup || failedSources(e.lookup).length),
+    (e) => !matches.has(e.key) && !waiting.has(e.scanId) && e.lookupMode && retrySources(e).length,
   );
   const booksAllowed = !lock || lock === "book";
   const recordsAllowed = !lock || lock === "vinyl";
@@ -94,13 +120,13 @@ export function Scanner({
     if (
       busy.current ||
       !entries.length ||
-      jobs.length ||
       !window.confirm(
-        `确认将以下 ${entries.length} 件私密入库？\n${entries.map((e) => e.draft?.title).join("、")}`,
+        `确认将以下 ${entries.length} 件私密入库？${waiting.size ? "\n仍在进行的补查将停止。" : ""}\n${entries.map((e) => e.draft?.title).join("、")}`,
       )
     )
       return;
     busy.current = true;
+    if (waiting.size) switchMode(mode);
     setSaving(true);
     setCamera(false);
     let saved = 0;
@@ -199,6 +225,10 @@ export function Scanner({
   }, []);
   const add = useCallback(
     (raw: string) => {
+      if (loading) {
+        setMessage("正在读取私有资料库，请稍后再扫。");
+        return false;
+      }
       const code = barcode(raw);
       if (!code) {
         setMessage("条码格式或校验位有误，请核对后重试。");
@@ -223,17 +253,18 @@ export function Scanner({
             entry.note = "资料库媒介不同，请核对后登记。";
           } else if (mode && eligible) {
             entry.lookupMode = mode;
-            enqueue(entry);
+            entry.lookupSources = sourcesFor(mode, session);
+            enqueue(entry, enrich);
           } else if (mode) entry.note = "此号码不适用当前查询方式，请核对媒介。";
         }
         setQueue((items) => [entry, ...items]);
         setMessage(
-          `已加入 ${code.value} · ${matches.has(code.key) ? "馆内已有" : entry.draft ? "已匹配私有资料库" : "馆内暂无同码"}`,
+          `已加入 ${code.value} · ${matches.has(code.key) ? (matches.get(code.key)?.every((b) => isFormer(b.status)) ? "曾拥有" : "馆内已有") : entry.draft ? "已匹配私有资料库" : "馆内暂无同码"}`,
         );
       }
       return true;
     },
-    [matches, setQueue, seen, mode, enqueue, references, lock],
+    [matches, setQueue, seen, mode, enqueue, references, lock, session, enrich, loading],
   );
 
   async function loadDrafts(file: File) {
@@ -311,7 +342,12 @@ export function Scanner({
             {camera ? "关闭相机" : "开启相机"}
           </button>
           {!camera && (
-            <ScanPhoto key={mode + lock} signal={signal} onRead={add} onMessage={setMessage} />
+            <ScanPhoto
+              key={mode + lock + enrich}
+              signal={signal}
+              onRead={add}
+              onMessage={setMessage}
+            />
           )}
         </div>
         <form
@@ -347,6 +383,10 @@ export function Scanner({
                 aria-pressed={lock === m}
                 onClick={() => {
                   if (m !== lock) {
+                    if (mode === "product" && !m) {
+                      stopSuggestions();
+                      setSmart(false);
+                    }
                     setLock(m);
                     const compatible =
                       mode === "product"
@@ -391,10 +431,34 @@ export function Scanner({
           </label>
           <p>
             {mode
-              ? `本轮仅发送未匹配的${medium(mode) === "book" ? " ISBN" : "商品条码"}至 ${networks[mode].join("、")}。`
+              ? `本轮仅发送未匹配的${medium(mode) === "book" ? " ISBN" : "商品条码"}至 ${sourcesFor(mode, session).join("、")}。`
               : "仅在本机查重。选择联网来源后才会发送条码。"}
           </p>
         </div>
+        {canEnrich && (
+          <label className="scan-smart">
+            <input
+              type="checkbox"
+              disabled={loading}
+              checked={enrich}
+              onChange={(event) => {
+                const checked = event.target.checked;
+                if (!checked) stopSuggestions();
+                setSmart(checked);
+                focusReader(field.current);
+              }}
+            />
+            <span>
+              本轮智能补查 · 可能收费
+              <small>
+                新码资料不全时，仅向 Gemini 和 Google 搜索发送条码与媒介。结果仅供参考。
+              </small>
+            </span>
+          </label>
+        )}
+        {session.gemini && mode === "product" && !lock && (
+          <p className="scan-warning">先选本轮媒介，可启用智能补查。</p>
+        )}
         <p role="status">{message}</p>
         <p className="scan-warning">切到后台、刷新或退出会清空待核对队列。</p>
         <div className="scan-line scan-actions">
@@ -418,7 +482,7 @@ export function Scanner({
             <button
               type="button"
               className="primary"
-              disabled={!checked.length || !!jobs.length || loading || saving}
+              disabled={!checked.length || loading || saving}
               onClick={() => void confirmBatch(checked)}
             >
               批量确认入库（{checked.length}）
@@ -428,7 +492,12 @@ export function Scanner({
         <ol aria-label="扫码结果">
           {queue.map((code) => {
             const copies = matches.get(code.key) ?? [];
-            const pending = jobsById.has(code.scanId);
+            const sources = waiting.get(code.scanId);
+            const pending = !!sources;
+            const stopped = !pending && !!interrupted(code).length;
+            const discogs =
+              code.lookup && lookupRows(code.lookup).find((row) => row.source === "Discogs");
+            const releaseUrl = discogs && sourceLink(discogs.source, discogs.sourceUrl, code.key);
             const allowed = readyIds.has(code.scanId);
             const choices =
               code.lookup && "choices" in code.lookup
@@ -475,15 +544,34 @@ export function Scanner({
                     移除
                   </button>
                 </div>
-                {pending && <p>正在查询资料…</p>}
-                {!pending && code.lookupMode && !code.lookup && !copies.length && (
-                  <p className="scan-amber">查询已中断，可重试。</p>
-                )}
+                {sources && <p>{sources.map((source) => `${source} 查询中…`).join(" · ")}</p>}
+                {stopped && !copies.length && <p className="scan-amber">查询已中断，可重试。</p>}
                 {possibleRecording(code.key) && (
                   <p className="scan-amber">可能为黑胶或其他音像制品，请核对媒介。</p>
                 )}
                 {code.writeWarning && <p role="alert">{code.writeWarning}</p>}
                 {code.note && <p className={failed ? "scan-amber" : undefined}>{code.note}</p>}
+                {releaseUrl && (
+                  <a
+                    className="discogs-lookup"
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    href={releaseUrl}
+                  >
+                    Discogs 发行资料 ↗
+                  </a>
+                )}
+                {!session.discogs && code.medium === "vinyl" && !copies.length && (
+                  <DiscogsLink code={code.key} />
+                )}
+                {!pending &&
+                  !stopped &&
+                  !failed &&
+                  code.lookup &&
+                  !draft &&
+                  !copies.length &&
+                  !code.lookup.guidance && <p>未查到同码版本，可手填或载入清单。</p>}
+                {code.lookup?.guidance && <SearchEntry result={code.lookup} />}
                 {draft?.title && (
                   <div className="scan-found">
                     <b>{draft.title}</b>
@@ -525,7 +613,7 @@ export function Scanner({
                     </select>
                   </label>
                 )}
-                {!needsMedia && !!choices.length && (
+                {!pending && !needsMedia && !!choices.length && (
                   <details className="scan-choices">
                     <summary>按来源选择完整版本</summary>
                     {choices.map((choice, i) => (
@@ -560,12 +648,13 @@ export function Scanner({
                   </details>
                 )}
                 {copies.map((book) => (
-                  <div key={book.id}>
+                  <div key={book.id} data-former={isFormer(book.status)}>
                     <p>
                       {book.title} · {mediaNames[book.media_type]} · {copyStatus(book)} #
                       {book.id.slice(-6)}
                     </p>
-                    {book.media_type === "gacha" ? (
+                    {statusSummary(book) && <p>{statusSummary(book)}</p>}
+                    {book.media_type === "gacha" && book.status === "owned" ? (
                       <>
                         <p>
                           {progress(book.metadata?.variants ?? [], book.metadata?.partial_album)}
@@ -589,8 +678,21 @@ export function Scanner({
                       </>
                     ) : (
                       <div className="scan-line">
-                        <button type="button" onClick={() => leave({ mode: "edit", book })}>
-                          查看已有
+                        <button
+                          type="button"
+                          onClick={() =>
+                            leave({
+                              mode: "edit",
+                              book,
+                              receive: book.status === "preorder" || book.status === "wishlist",
+                            })
+                          }
+                        >
+                          {book.status === "preorder" || book.status === "wishlist"
+                            ? "转入库"
+                            : isFormer(book.status)
+                              ? "查看记录"
+                              : "查看已有"}
                         </button>
                         <button
                           type="button"
@@ -621,7 +723,7 @@ export function Scanner({
                     <button
                       type="button"
                       className={quickSave ? undefined : "primary"}
-                      disabled={needsMedia || pending || loading || saving}
+                      disabled={needsMedia || loading || saving}
                       onClick={() => leave({ mode: "new", scan: code })}
                     >
                       核对登记
@@ -630,7 +732,7 @@ export function Scanner({
                       <button
                         type="button"
                         className="primary"
-                        disabled={!!jobs.length || loading || saving}
+                        disabled={loading || saving}
                         onClick={() => void confirmBatch([code])}
                       >
                         确认入库

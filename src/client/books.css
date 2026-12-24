@@ -504,10 +504,6 @@ main:has(.bookshelf) {
   .book-search input::placeholder {
     font-size: 14px;
   }
-  .book-tabs {
-    gap: 0;
-    justify-content: space-between;
-  }
   .book-entry {
     --cover-width: 48px;
     gap: 0.7rem;
@@ -538,13 +534,9 @@ main:has(.bookshelf) {
     padding-inline: 0.8rem;
   }
 }
-@media (max-width: 350px) {
-  .book-tabs button {
-    flex-direction: column;
-    gap: 2px;
-  }
-  .book-tabs {
-    justify-content: space-around;
+@media (max-width: 360px) {
+  .lifecycle-fields .book-pair {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -790,4 +782,58 @@ main:has(.bookshelf) {
 .book-editor .artist-fields label {
   color: var(--ink);
   margin-bottom: 0.65rem;
+}
+
+.bookshelf [data-former="true"] {
+  color: var(--soft);
+  filter: saturate(0.25);
+}
+.book-list [data-former="true"] .book-info strong {
+  color: var(--soft);
+}
+.book-info .loan-summary,
+.book-state[data-state="lent"] {
+  color: var(--accent);
+}
+.former-tabs {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 1rem;
+}
+.bookshelf .former-tabs button {
+  font-size: 14px;
+  color: var(--soft);
+  gap: 0.4rem;
+  padding: 0;
+}
+.bookshelf .former-tabs [aria-pressed="true"] {
+  font-weight: 600;
+  color: var(--ink);
+}
+.lifecycle-fields {
+  display: grid;
+  gap: 0.65rem;
+  border-left: 2px solid var(--rule);
+  padding-left: 0.8rem;
+}
+.lifecycle-fields small {
+  color: var(--soft);
+}
+.book-editor .lifecycle-fields label {
+  min-width: 0;
+}
+@media (max-width: 740px) {
+  .book-tabs {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0;
+  }
+  .book-tabs button {
+    flex-direction: column;
+    gap: 2px;
+    padding-top: 0.4rem;
+    font-size: clamp(12px, 3.5vw, 15px);
+  }
 }

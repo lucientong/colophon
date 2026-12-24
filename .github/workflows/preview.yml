@@ -47,6 +47,7 @@ jobs:
           PREVIEW_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PREVIEW_D1_ID: ${{ secrets.PREVIEW_D1_ID }}
           PREVIEW_KEEP_SECRETS: '1'
+          PREVIEW_DISCOGS: ${{ vars.PREVIEW_DISCOGS }}
         run: |
           npm run cf:preview
           node --experimental-strip-types scripts/check-preview.ts

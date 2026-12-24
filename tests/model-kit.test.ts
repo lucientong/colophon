@@ -242,3 +242,20 @@ test("only a chosen kit display style is public, with reset independent of progr
   await request("PATCH", path, { revision: 5, ...publish });
   assert.deepEqual((await visitor("/index")).items[0].metadata, display);
 });
+
+test("a loan or disposal preserves model detail without counting the box as backlog", async () => {
+  const item = await create();
+  assert.equal(isKitBacklog(item), true);
+  let current = item;
+  for (const status of ["lent", "owned", "sold", "gifted"]) {
+    const res = await request("PATCH", `/items/${item.id}`, {
+      revision: current.revision,
+      status,
+      lifecycle: {},
+    });
+    current = (await res.json()).item;
+    assert.equal(current.status, status);
+    assert.deepEqual(current.metadata, item.metadata);
+    assert.equal(isKitBacklog(current), status === "owned");
+  }
+});

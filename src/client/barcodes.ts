@@ -1,7 +1,9 @@
 import { type Barcode, barcode } from "../shared/barcode.ts";
 import type { Book, BookInput } from "../shared/books.ts";
-import type { LookupResult } from "../shared/lookup.ts";
+import type { LookupResult, LookupSource } from "../shared/lookup.ts";
 import type { Media } from "../shared/media.ts";
+
+import { currentFirst } from "../shared/search.ts";
 
 export { type Barcode, barcode };
 export type PendingScan = Barcode & {
@@ -10,6 +12,8 @@ export type PendingScan = Barcode & {
   source?: string;
   note?: string;
   lookup?: LookupResult;
+  // Snapshot the sources the owner actually selected, including an interrupted lookup.
+  lookupSources?: readonly LookupSource[];
   chosen?: boolean;
   lookupMode?: import("./lookup.tsx").Mode;
   writeWarning?: string;
@@ -42,6 +46,9 @@ export function indexBarcodes(books: Book[]) {
       copies.push(book);
       matches.set(key, copies);
     }
+  }
+  for (const copies of matches.values()) {
+    if (copies.length > 1) currentFirst(copies);
   }
   return matches;
 }

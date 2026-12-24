@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { type Book, type BookStatus, bookStatuses } from "../shared/books.ts";
+import { type Book, type BookStatus, isFormer } from "../shared/books.ts";
 import {
   isKitBacklog,
   kitStatuses,
@@ -12,6 +12,7 @@ import { createBookSearch } from "../shared/search.ts";
 import type { PendingScan } from "./barcodes.ts";
 import { BatchEditor } from "./batch-editor.tsx";
 import {
+  canPublishBook,
   createShelfNotice,
   groupMatches,
   indexBooks,
@@ -21,6 +22,7 @@ import {
   statusNames,
 } from "./books.ts";
 import { BookEditor, type Selection } from "./editor.tsx";
+import { statusSummary } from "./lifecycle.tsx";
 import { readOwnerView, remember } from "./preferences.ts";
 import { MediaShell } from "./public-media-display.tsx";
 import type { Library } from "./scan-catalog.tsx";
@@ -32,7 +34,11 @@ import "./books.css";
 
 const OwnerShowcase = lazy(() => import("./owner-showcase.tsx"));
 const batchSize = 40;
-type Filter = BookStatus | "all";
+type Filter = BookStatus | "all" | "former";
+function inFilter(book: Book, filter: Filter, searching: boolean) {
+  if (filter === "all") return searching || !isFormer(book.status);
+  return filter === "former" ? isFormer(book.status) : book.status === filter;
+}
 type Index = {
   books: Book[];
   regions: string[];
@@ -40,7 +46,11 @@ type Index = {
   search: ReturnType<typeof createBookSearch>;
 };
 
-type EntryProps = { book: Book; select: (selection: Selection) => void };
+type EntryProps = {
+  book: Book;
+  select: (selection: Selection) => void;
+  returnLoan: (book: Book) => Promise<void>;
+};
 
 function BookSpine({ book, active, pick }: { book: Book; active: boolean; pick: () => void }) {
   const characters = Array.from(book.title);
@@ -54,7 +64,10 @@ function BookSpine({ book, active, pick }: { book: Book; active: boolean; pick: 
     .filter(Boolean)
     .join(" · ");
   return (
-    <li data-wide={book.media_type === "book" && characters.length > 16}>
+    <li
+      data-former={isFormer(book.status)}
+      data-wide={book.media_type === "book" && characters.length > 16}
+    >
       <button
         type="button"
         className={book.media_type === "book" ? "owner-spine" : "owner-object"}
@@ -78,10 +91,12 @@ function BookSpine({ book, active, pick }: { book: Book; active: boolean; pick: 
   );
 }
 
-function BookRow({ book, select }: EntryProps) {
-  const canReceive = book.status !== "owned" && book.visibility === "private";
+function BookRow({ book, select, returnLoan }: EntryProps) {
+  const [returning, setReturning] = useState(false);
+  const canReceive = book.status === "preorder" || book.status === "wishlist";
+  const former = isFormer(book.status);
   return (
-    <li>
+    <li data-former={former}>
       <button type="button" className="book-entry" onClick={() => select({ mode: "edit", book })}>
         <span
           className="binding"
@@ -95,6 +110,7 @@ function BookRow({ book, select }: EntryProps) {
         </span>
         <span className="book-info">
           <strong>{book.title}</strong>
+          <span className="loan-summary">{statusSummary(book)}</span>
           {book.media_type === "model_kit" && (
             <>
               <span>
@@ -108,7 +124,7 @@ function BookRow({ book, select }: EntryProps) {
                   .filter(Boolean)
                   .join(" · ")}
               </span>
-              {book.status === "owned" && (
+              {!canReceive && (
                 <span className="collection-progress">
                   {[
                     book.metadata?.build_status
@@ -178,6 +194,24 @@ function BookRow({ book, select }: EntryProps) {
           {statusNames[book.status]}
         </span>
       </button>
+      {book.status === "lent" && (
+        <button
+          type="button"
+          className="receive"
+          disabled={returning}
+          aria-label={`归还《${book.title}》#${book.id.slice(-6)}`}
+          onClick={async () => {
+            setReturning(true);
+            try {
+              await returnLoan(book);
+            } finally {
+              setReturning(false);
+            }
+          }}
+        >
+          归还
+        </button>
+      )}
       {canReceive && (
         <button
           className="receive"
@@ -223,6 +257,7 @@ export default function Bookshelf({
   );
   const [library, setLibrary] = useState<Library>();
   const [scanLock, setScanLock] = useState<Media | "">("");
+  const [scanSmart, setScanSmart] = useState(false);
   const [scanMode, setScanMode] = useState<Mode | "">("");
   const [scanReport, setScanReport] = useState("");
   const [pending, setPending] = useState<PendingScan[]>([]);
@@ -296,13 +331,37 @@ export default function Bookshelf({
       const key = scan.key;
       setPending((items) => items.filter((item) => item.key !== key));
     }
-    setFilter("all");
+    setFilter(book && isFormer(book.status) ? "former" : "all");
     if (!book) announce("已删除这件藏品");
     else if (visibility === "public") announce(`已公开《${book.title}》`);
     else if (visibility === "private") announce(`已将《${book.title}》转为私密`);
     else announce(`已保存《${book.title}》`);
     refresh();
     window.scrollTo(0, 0);
+  }
+
+  async function returnLoan(book: Book) {
+    try {
+      const response = await requestBooks(session, {
+        method: "PATCH",
+        id: book.id,
+        body: { revision: book.revision, status: "owned", lifecycle: {} },
+      });
+      if (response.status === 401 || response.status === 403) return onExpire();
+      if (!response.ok) throw new Error();
+      const { item } = await response.json();
+      if (item?.id !== book.id || item.status !== "owned") throw new Error();
+      announce(
+        `已归还《${book.title}》${item.shelf_slot_code ? ` · 原格位 ${item.shelf_slot_code}` : ""}`,
+      );
+    } catch {
+      if (!session.signal.aborted) announce("未能确认归还，请核对最新记录。");
+    } finally {
+      if (!session.signal.aborted) {
+        setIndex(undefined);
+        setFailed(false);
+      }
+    }
   }
 
   function changeFilter(value: Filter) {
@@ -338,19 +397,21 @@ export default function Bookshelf({
     }
   }, [index, query, media, region, tag, signed, kitFilter]);
   const results = matches?.results;
-  const filtered = results?.filter((book) => filter === "all" || filter === book.status) ?? [];
+  const searching = !!query.trim();
+  const filtered = results?.filter((book) => inFilter(book, filter, searching)) ?? [];
   const editable = filtered.filter((book) => book.visibility === "private");
+  const publishable = editable.filter(canPublishBook);
   const published = filtered.filter((book) => book.visibility === "public");
   const unavailable = failed || (index && !results);
   const count = (books: Book[], value: Filter) =>
-    value === "all" ? books.length : books.filter((book) => book.status === value).length;
+    books.filter((book) => inFilter(book, value, searching)).length;
   const total = results && count(results, filter);
   let remaining = limit;
   const groups = matches?.groups.map(({ heading, books }) => {
-    const visible = filter === "all" ? books : books.filter((book) => book.status === filter);
+    const visible = books.filter((book) => inFilter(book, filter, searching));
     const page = visible.slice(0, remaining);
     remaining -= page.length;
-    return { heading, page, visible, owned: count(books, "owned") };
+    return { heading, page, visible, owned: count(books, "owned") + count(books, "lent") };
   });
 
   const objects = view === "study" ? (groups?.flatMap((g) => g.visible) ?? []) : [];
@@ -554,27 +615,45 @@ export default function Bookshelf({
         )}
       </div>
       <div className="book-tabs">
-        {(["all", ...bookStatuses] as const).map((value) => (
+        {(["all", "owned", "lent", "preorder", "wishlist", "former"] as const).map((value) => (
           <button
             type="button"
             key={value}
             disabled={!results}
-            aria-pressed={filter === value}
+            aria-pressed={
+              filter === value || (value === "former" && (filter === "sold" || filter === "gifted"))
+            }
             onClick={() => changeFilter(value)}
           >
-            {value === "all" ? "全部" : statusNames[value]}
+            {value === "all" ? "全部" : value === "former" ? "曾拥有" : statusNames[value]}
             <small>{results ? count(results, value) : "—"}</small>
           </button>
         ))}
       </div>
+      {(filter === "former" || filter === "sold" || filter === "gifted") && (
+        <fieldset className="former-tabs" aria-label="曾拥有的藏品">
+          {(["former", "sold", "gifted"] as const).map((value) => (
+            <button
+              type="button"
+              key={value}
+              aria-pressed={filter === value}
+              disabled={!results}
+              onClick={() => changeFilter(value)}
+            >
+              {value === "former" ? "全部记录" : statusNames[value]}
+              {results && <small>{count(results, value)}</small>}
+            </button>
+          ))}
+        </fieldset>
+      )}
       <div className="batch-bar">
         <div role="status" className="shelf-notice">
           {message}
         </div>
         <button
           type="button"
-          disabled={!editable.length}
-          onClick={() => setBatch({ books: editable, visibility: "public" })}
+          disabled={!publishable.length}
+          onClick={() => setBatch({ books: publishable, visibility: "public" })}
         >
           批量公开
         </button>
@@ -672,7 +751,7 @@ export default function Bookshelf({
                     {heading && (
                       <h2 className="match-heading">
                         {heading}
-                        <small>已入库 {owned} 件</small>
+                        <small>现有 {owned} 件</small>
                       </h2>
                     )}
                     <ul className={view === "study" ? "owner-rack" : "book-list"}>
@@ -688,7 +767,12 @@ export default function Bookshelf({
                             }}
                           />
                         ) : (
-                          <BookRow key={book.id} book={book} select={select} />
+                          <BookRow
+                            key={book.id}
+                            book={book}
+                            select={select}
+                            returnLoan={returnLoan}
+                          />
                         ),
                       )}
                     </ul>
@@ -709,6 +793,8 @@ export default function Bookshelf({
         ))}
       {scanning && index && !slots && !selection && (
         <Scanner
+          smart={scanSmart}
+          setSmart={setScanSmart}
           mode={scanMode}
           setMode={setScanMode}
           lock={scanLock}
@@ -728,6 +814,7 @@ export default function Bookshelf({
           leave={(next) => {
             setScanReport("");
             if (!next) {
+              setScanSmart(false);
               setScanMode("");
               setScanLock("");
               setScanning(false);

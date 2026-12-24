@@ -101,6 +101,7 @@ test("invalid metadata or duplicate conflicts abort writes, image checks never i
       { ...item, 状态: "preorder" },
       { ...item, 属性: { private: "no" } },
       { ...item, 编号: null },
+      { ...item, 状态: "sold" },
     ]),
   );
   const report = run(path, 2);
@@ -108,7 +109,7 @@ test("invalid metadata or duplicate conflicts abort writes, image checks never i
   assert.deepEqual(report.conflicts, [3]);
   assert.deepEqual(
     report.invalid.map((row) => row.field),
-    ["metadata", "metadata", "old_id"],
+    ["metadata", "metadata", "old_id", "status"],
   );
   assert.equal(report.imagesImported, 0);
   assert.equal(report.filesFound, 3);

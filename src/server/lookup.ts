@@ -9,6 +9,7 @@ import type {
 } from "../shared/lookup.ts";
 import { record, validArtistId } from "../shared/media.ts";
 import type { AccessEnv } from "./access.ts";
+import { queryDiscogs } from "./discogs.ts";
 import { queryGoogleBooks } from "./google-books.ts";
 import { failureStatus, fetchCatalog, isbn13, plain, vinylCode } from "./lookup-source.ts";
 import { queryWikidata } from "./wikidata.ts";
@@ -138,9 +139,11 @@ async function queryVinyl(code: string): Promise<LookupResult> {
   return { source: "MusicBrainz", candidate };
 }
 
-export const lookup = new Hono<{ Bindings: Pick<AccessEnv["Bindings"], "GOOGLE_BOOKS_API"> }>();
+export const lookup = new Hono<{
+  Bindings: Pick<AccessEnv["Bindings"], "GOOGLE_BOOKS_API" | "DISCOGS_TOKEN">;
+}>();
 // Per-isolate courtesy throttle for occasional single-owner requests.
-const nextRequest = { book: 0, vinyl: 0, wikidata: 0, google: 0 };
+const nextRequest = { book: 0, vinyl: 0, wikidata: 0, google: 0, discogs: 0 };
 
 function reserve(key: keyof typeof nextRequest) {
   if (Date.now() < nextRequest[key]) return false;
@@ -162,7 +165,11 @@ async function attempt(
         source,
         status: !rows.length ? "missing" : rows.every((r) => r.weak) ? "weak" : "matched",
       },
-      choices: rows.map((row) => ({ ...row, source })),
+      choices: rows.map((row) => ({
+        ...row,
+        source,
+        ...("choices" in result && rows.length === 1 && !row.weak ? { ambiguous: true } : {}),
+      })),
       ambiguous: "choices" in result,
     };
   } catch (error) {
@@ -170,13 +177,14 @@ async function attempt(
   }
 }
 
-type CatalogSource = Exclude<LookupSource, "UPCitemdb">;
+type CatalogSource = Exclude<LookupSource, "UPCitemdb" | "Gemini">;
 
 // A retry is always an explicit subset. Existing clients never send a code to a new provider.
 function selectedSources(
   body: Record<string, unknown>,
   vinyl: boolean,
   configured: boolean,
+  discogs: boolean,
 ): CatalogSource[] | undefined {
   const defaults: CatalogSource[] = vinyl
     ? ["MusicBrainz", "Wikidata"]
@@ -186,7 +194,11 @@ function selectedSources(
   if (!vinyl && body.google === true) return configured ? [...defaults, "Google Books"] : defaults;
   const subset = body.sources;
   if (!Array.isArray(subset) || !subset.length || new Set(subset).size !== subset.length) return;
-  const allowed: CatalogSource[] = vinyl ? defaults : [...defaults, "Google Books"];
+  const allowed: CatalogSource[] = vinyl
+    ? discogs
+      ? [...defaults, "Discogs"]
+      : defaults
+    : [...defaults, "Google Books"];
   if (subset.every((s): s is CatalogSource => allowed.includes(s))) return subset;
 }
 
@@ -195,6 +207,7 @@ async function multiLookup(
   code: string,
   sources: CatalogSource[],
   key: string,
+  token: string,
 ): Promise<LookupResult> {
   const results = await Promise.all(
     sources.map((source) => {
@@ -203,6 +216,8 @@ async function multiLookup(
           return attempt("wikidata", source, () => queryWikidata(code, media === "vinyl"));
         case "Open Library":
           return attempt("book", source, () => queryBook(code));
+        case "Discogs":
+          return attempt("discogs", source, () => queryDiscogs(code, token));
         case "MusicBrainz":
           return attempt("vinyl", source, () => queryVinyl(code));
         case "Google Books":
@@ -240,9 +255,10 @@ lookup.post(
     if (!code) return c.json({ error: "invalid_input" }, 400);
     if (body.multi === true) {
       const key = c.env?.GOOGLE_BOOKS_API?.trim() || "";
-      const sources = selectedSources(body, media === "vinyl", Boolean(key));
+      const token = c.env?.DISCOGS_TOKEN?.trim() || "";
+      const sources = selectedSources(body, media === "vinyl", Boolean(key), Boolean(token));
       if (!sources) return c.json({ error: "invalid_input" }, 400);
-      return c.json(await multiLookup(media, code, sources, key));
+      return c.json(await multiLookup(media, code, sources, key, token));
     }
     if (!reserve(media)) return c.json({ error: "unavailable" }, 503);
     try {

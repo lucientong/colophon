@@ -14,8 +14,22 @@ export const bookTextLimits = {
   signer_name: 120,
 } as const;
 
-export const bookStatuses = ["owned", "preorder", "wishlist"] as const;
+export const bookStatuses = ["owned", "lent", "preorder", "wishlist", "sold", "gifted"] as const;
 export type BookStatus = (typeof bookStatuses)[number];
+
+export function isFormer(status: BookStatus) {
+  return status === "sold" || status === "gifted";
+}
+
+export const lifecycleLimits = { borrower: 120, recipient: 120, memo: 1000 } as const;
+export type Lifecycle = {
+  borrower?: string;
+  lent_date?: string;
+  disposed_date?: string;
+  amount_minor?: number;
+  recipient?: string;
+  memo?: string;
+};
 
 type CoreInput = {
   title: string;
@@ -25,7 +39,7 @@ type CoreInput = {
   [K in Exclude<keyof typeof bookTextLimits, "title">]?: string | null;
 };
 
-type Extras = { tags?: string[]; metadata?: Metadata };
+type Extras = { lifecycle?: Lifecycle; tags?: string[]; metadata?: Metadata };
 export type BookInput = CoreInput & Extras & { media_type?: Media };
 export type Book = Required<Omit<CoreInput, "aliases">> &
   Extras & {

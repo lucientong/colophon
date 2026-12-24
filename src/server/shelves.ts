@@ -3,6 +3,8 @@ import { bodyLimit } from "hono/body-limit";
 import { record } from "../shared/media.ts";
 import type { Shelf } from "../shared/shelves.ts";
 import type { BookEnv } from "./books.ts";
+import { keepCurrentConsent } from "./grants.ts";
+import { activeItem } from "./lifecycle.ts";
 
 export const shelves = new Hono<BookEnv>();
 const limit = bodyLimit({
@@ -115,7 +117,7 @@ shelves.delete("/shelves/:id", limit, async (c) => {
   const [before, , removed] = await db.batch([
     db.prepare(`SELECT ${hasPhoto} AS has_photo FROM shelf_slots WHERE id=?`).bind(id),
     db
-      .prepare(`UPDATE items SET shelf_slot_id=NULL,revision=revision+1,updated_at=CURRENT_TIMESTAMP
+      .prepare(`UPDATE items AS a SET ${keepCurrentConsent},shelf_slot_id=NULL,revision=revision+1,updated_at=CURRENT_TIMESTAMP
       WHERE shelf_slot_id IN (SELECT id FROM shelf_slots WHERE ${guard})`)
       .bind(id, body.revision),
     db.prepare(`DELETE FROM shelf_slots WHERE ${guard} RETURNING id`).bind(id, body.revision),
@@ -156,10 +158,10 @@ shelves.post("/shelves/assign", limit, async (c) => {
   const { results } = await c.env.DB.prepare(`WITH requested AS (
     SELECT value->>'$.id' AS id,value->>'$.revision' AS revision FROM json_each(?)
   )
-  UPDATE items SET shelf_slot_id=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP
+  UPDATE items AS a SET ${keepCurrentConsent},shelf_slot_id=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP
   WHERE id IN (SELECT id FROM requested)
     AND (? IS NULL OR EXISTS(SELECT 1 FROM shelf_slots WHERE id=?))
-    AND (SELECT count(*) FROM requested JOIN items USING(id,revision))=?
+    AND (SELECT count(*) FROM requested JOIN items i USING(id,revision) WHERE ${activeItem})=?
   RETURNING id`)
     .bind(JSON.stringify(items), slot_id, slot_id, slot_id, items.length)
     .all();

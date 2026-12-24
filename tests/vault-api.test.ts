@@ -272,3 +272,42 @@ test("a hidden co-signer or a newly attached legacy record blocks the previously
   const read = await request("GET", path);
   assert.deepEqual((await read.json()).image_ids.sort(), ["detail", "front"]);
 });
+
+test("owner-only state changes never expose stale consent or smuggle edits to published fields", async () => {
+  await request("PATCH", path, all);
+  const before = await visitor();
+  const loan = { revision: 2, status: "lent", lifecycle: { borrower: "private-person" } };
+  for (const extra of [
+    { title: "覆盖" },
+    { tags: ["外部标签"] },
+    { creator: "替换" },
+    { signer_name: null },
+    { aliases: "别名" },
+    { notes: "覆盖备注" },
+  ]) {
+    await request("PATCH", base, { ...loan, ...extra }, 409);
+  }
+  await request("PATCH", base, { ...loan, visibility: "private" }, 400);
+  await request("PATCH", base, { ...loan, lifecycle: { title: "覆盖" } }, 400);
+  assert.deepEqual(await visitor(), before);
+  // A future revision in a stale import must not activate on the next loan.
+  db.exec(
+    "UPDATE items SET extra_metadata=json_set(extra_metadata,'$._colophon_vault_v1.revision',3) WHERE id='x'",
+  );
+  await photo("photo", 404);
+  await request("PATCH", base, loan);
+  await photo("photo", 404);
+  await photo("detail", 404);
+  await photo("front", 200);
+  assert.doesNotMatch(
+    JSON.stringify(await visitor()),
+    /故事|春日|题词|borrower|lent|private-person/,
+  );
+  await request("PATCH", base, {
+    revision: 3,
+    status: "gifted",
+    lifecycle: { recipient: "private-person" },
+  });
+  await visitor(base, 404);
+  for (const id of all.image_ids) await photo(id, 404);
+});

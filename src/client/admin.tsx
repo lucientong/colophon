@@ -34,7 +34,7 @@ function useSession() {
           return;
         }
         if (!response.ok) throw new Error();
-        const { expiresAt, csrfToken, googleBooks } = await response.json();
+        const { expiresAt, csrfToken, googleBooks, gemini, discogs } = await response.json();
         if (controller.signal.aborted) return;
         if (!Number.isSafeInteger(expiresAt) || typeof csrfToken !== "string" || !csrfToken)
           throw new Error();
@@ -47,7 +47,13 @@ function useSession() {
           () => setStatus("expired"),
           Math.min(remaining, 2 ** 31 - 1),
         );
-        setStatus({ csrfToken, googleBooks: googleBooks === true, signal: controller.signal });
+        setStatus({
+          csrfToken,
+          gemini: gemini === true,
+          discogs: discogs === true,
+          googleBooks: googleBooks === true,
+          signal: controller.signal,
+        });
       } catch {
         if (!controller.signal.aborted) setStatus("unavailable");
       }

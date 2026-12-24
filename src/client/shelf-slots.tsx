@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Book } from "../shared/books.ts";
+import { type Book, isFormer } from "../shared/books.ts";
 import { mediaNames } from "../shared/media.ts";
 import type { Shelf } from "../shared/shelves.ts";
 import type { Session } from "./books.ts";
@@ -41,6 +41,9 @@ function ItemLabel({ book, showSlot = false }: { book: Book; showSlot?: boolean 
         {mediaNames[book.media_type]} · {book.visibility === "public" ? "公开" : "私密"} · #
         {book.id.slice(-6)}
       </small>
+      {book.status === "lent" && (
+        <small>已借出{book.lifecycle?.borrower && ` · ${book.lifecycle.borrower}`}</small>
+      )}
       {book.shelf_location && <small>手填 · {book.shelf_location}</small>}
       {showSlot && book.shelf_slot_id && (
         <small>
@@ -368,6 +371,7 @@ export function ShelfSlots({
     if (page === "assign") {
       const matches = books.filter(
         (book) =>
+          !isFormer(book.status) &&
           book.shelf_slot_id !== shelf.id &&
           (book.shelf_location ?? "").toLowerCase().includes(query.trim().toLowerCase()) &&
           book.title.toLowerCase().includes(title.trim().toLowerCase()),

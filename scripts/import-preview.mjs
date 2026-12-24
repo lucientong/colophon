@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { bookStatuses, bookTextLimits, parseIdentifier } from "../src/shared/books.ts";
+import { bookTextLimits, parseIdentifier } from "../src/shared/books.ts";
 import { isMedia, metadataFor, record } from "../src/shared/media.ts";
 
 process.umask(0o077);
@@ -91,7 +91,8 @@ function normalize(row, { source, fields, media }) {
     : data.media_type;
   if (!isMedia(media_type)) return "media_type";
   const { status = "owned", release_year = null, images = [] } = data;
-  if (!bookStatuses.includes(status)) return "status";
+  // The rehearsal inserts the raw D1 column, without owner lifecycle details.
+  if (!["owned", "preorder", "wishlist"].includes(status)) return "status";
   if (
     release_year !== null &&
     (!Number.isInteger(release_year) || release_year < 1 || release_year > 9999)

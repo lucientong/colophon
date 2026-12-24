@@ -246,3 +246,31 @@
     grid-template-columns: repeat(8, minmax(0, 1fr));
   }
 }
+
+.book-editor .scan-smart {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  font-size: 14px;
+  line-height: 1.55;
+  cursor: pointer;
+  padding-block: 0.35rem;
+}
+.book-editor .scan-smart input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.scan-smart small {
+  display: block;
+  color: var(--soft);
+  font-size: 13px;
+}
+.discogs-lookup {
+  display: inline-block;
+  font-size: 14px;
+  color: var(--accent);
+  padding-block: 0.45rem;
+}

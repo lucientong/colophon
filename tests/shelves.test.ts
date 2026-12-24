@@ -246,3 +246,81 @@ test("assign accepts 100 unique items, rejects malformed and incomplete batches"
     100,
   );
 });
+
+test("private disposals clear shelf links and cannot be assigned in a mixed batch", async () => {
+  seed();
+  const slot = await add();
+  await assign(slot.id);
+  const patch = await books.request(
+    "/items/b",
+    {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        revision: 2,
+        title: "已赠出",
+        status: "gifted",
+        lifecycle: { recipient: "旧友" },
+      }),
+    },
+    { DB },
+  );
+  assert.equal(patch.status, 200);
+  const item = (await patch.json()).item;
+  assert.equal(item.shelf_slot_id, null);
+  const next = await add("A-2");
+  await assign(
+    next.id,
+    [
+      { id: "a", revision: 2 },
+      { id: "b", revision: 3 },
+    ],
+    409,
+  );
+  assert.equal(
+    db.prepare("SELECT shelf_slot_id FROM items WHERE id='a'").get()?.shelf_slot_id,
+    slot.id,
+  );
+  assert.equal(
+    db.prepare("SELECT shelf_slot_id FROM items WHERE id='b'").get()?.shelf_slot_id,
+    null,
+  );
+});
+
+test("moving a lent item or deleting its slot keeps live grants and drops stale grants", async () => {
+  seed();
+  const slot = await add();
+  db.exec(`INSERT INTO item_images(id,item_id,image_type,r2_key,thumb_r2_key) VALUES('p','a','detail','k','t');
+    UPDATE items SET extra_metadata='{"_colophon_lifecycle_v1":{"status":"lent","borrower":"私有信息"}}' WHERE id='a'`);
+  const published = await books.request(
+    "/items/a/grants",
+    {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        revision: 1,
+        confirm_public: true,
+        image_ids: ["p"],
+        signature_ids: [],
+      }),
+    },
+    { DB },
+  );
+  assert.equal(published.status, 200);
+  const visitor = async () =>
+    (await (await publicBooks.request("/items/a", {}, { DB })).json()).item;
+  const visible = await visitor();
+  assert.equal(visible.images[0].id, "p");
+  assert.doesNotMatch(JSON.stringify(visible), /私有信息|lent|borrower/);
+  await assign(slot.id, [{ id: "a", revision: 2 }]);
+  assert.deepEqual(await visitor(), visible);
+  await request("DELETE", `/shelves/${slot.id}`, { revision: slot.revision }, 204);
+  assert.deepEqual(await visitor(), visible);
+  db.exec(
+    "UPDATE items SET extra_metadata=json_set(extra_metadata,'$._colophon_vault_v1.revision',5) WHERE id='a'",
+  );
+  assert.equal((await visitor()).images, undefined);
+  const newSlot = await add("B-3");
+  await assign(newSlot.id, [{ id: "a", revision: 4 }]);
+  assert.equal((await visitor()).images, undefined);
+});
