@@ -45,7 +45,7 @@ export function ScanCatalog({ session, library, onExpire, update, setLoading }: 
           for (const [key, row] of referenceIndex(incoming)) merged.set(key, row);
           rows = [...merged.values()];
           if (rows.length > 100) throw new Error("合并后超过 100 条，未保存。");
-          prompt = `将 ${incoming.length} 条资料保存到馆主私有云端资料库？其中 ${conflicts - rows.length} 条会替换同码资料。不会登记藏品或保存款式数量。`;
+          prompt = `将 ${incoming.length} 条资料保存到馆主私有云端资料库？其中 ${conflicts - rows.length} 条会替换同码资料。不会登记藏品，也不保留盒况、品相、侧标状态或款式数量。`;
         }
         if (signal.aborted || !window.confirm(prompt)) return;
         body = JSON.stringify({ version: library.version, rows });

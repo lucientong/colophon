@@ -4,7 +4,14 @@ const output = ".cloudflare/output/v1";
 const config = JSON.parse(readFileSync(`${output}/config.json`, "utf8"));
 const worker = JSON.parse(readFileSync(`${output}/workers/default/worker.config.json`, "utf8"));
 
-const secrets = ["ADMIN_ORIGIN", "ACCESS_TEAM_DOMAIN", "ACCESS_AUD", "OWNER_EMAIL", "CSRF_SECRET"];
+const secrets = [
+  "ADMIN_ORIGIN",
+  "ACCESS_TEAM_DOMAIN",
+  "ACCESS_AUD",
+  "OWNER_EMAIL",
+  "CSRF_SECRET",
+  "GOOGLE_BOOKS_API",
+];
 if (
   config.buildContext.mode !== "cf-preview" ||
   !process.env.PREVIEW_ACCOUNT_ID ||

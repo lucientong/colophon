@@ -1,5 +1,6 @@
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { barcode } from "../shared/barcode.ts";
 import { type Book, bookStatuses, bookTextLimits, parseIdentifier } from "../shared/books.ts";
 import { isMedia, type Media, type Metadata, metadataFor, validTags } from "../shared/media.ts";
 import { editBatch, replaceGrants, replaceTags } from "./batch.ts";
@@ -213,6 +214,35 @@ function hasKitProgress(metadata: Metadata) {
 
 const scanKey = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+// Short UPC-A and EAN-8 were stored without padding. Compare their exact
+// aliases only: casting to numbers would also match invalid, shorter codes.
+function equivalentCodes(code: string) {
+  const codes = [code];
+  if (code.startsWith("0")) codes.push(code.slice(1));
+  if (code.startsWith("00000")) codes.push(code.slice(5));
+  return codes;
+}
+
+// Legacy JAN metadata can contain full-width digits or separators. Only
+// interpolate fixed SQL expressions here; identifiers always use bindings.
+function compactDigits(expression: string) {
+  for (const ch of "０１２３４５６７８９ -‐‑‒–—―－　") {
+    const digit = ch.normalize("NFKC");
+    expression = `replace(${expression},'${ch}','${/^[0-9]$/.test(digit) ? digit : ""}')`;
+  }
+  return expression;
+}
+
+const scanGuard = `WHERE NOT EXISTS (
+  SELECT 1 FROM items WHERE identifier_norm IN (SELECT value FROM json_each(?))
+) AND NOT EXISTS (
+  SELECT 1 FROM items WHERE identifier_type IS NULL AND identifier_value IS NOT NULL
+    AND ${compactDigits("identifier_value")} IN (SELECT value FROM json_each(?))
+) AND NOT EXISTS (
+  SELECT 1 FROM items WHERE media_type='figure'
+    AND ${compactDigits("json_extract(extra_metadata,'$.jan_code')")} IN (SELECT value FROM json_each(?))
+)`;
+
 books.post("/items", limit, async (c) => {
   const key = c.req.header("Idempotency-Key");
   if (key !== undefined && !scanKey.test(key)) return c.json({ error: "invalid_input" }, 400);
@@ -237,11 +267,28 @@ books.post("/items", limit, async (c) => {
   // never the existing item that owns the key.
   const conflict = key ? "ON CONFLICT(source_ref) DO NOTHING RETURNING id" : "";
   const keys = Object.keys(data.values);
+  // A batch has no per-copy confirmation. Close the race with another device
+  // after the index refresh without restricting intentional individual copies.
+  const onlyNew = c.req.header("X-Scan-If-New");
+  const args = [id, ...Object.values(data.values)];
+  const columns = args.map(() => "?").join(",");
+  let insert = `VALUES (${columns})`;
+  if (onlyNew !== undefined) {
+    const raw = data.values.identifier_value;
+    const code = typeof raw === "string" && barcode(raw);
+    if (
+      onlyNew !== "1" ||
+      !key ||
+      !code ||
+      (metadata.jan_code && barcode(metadata.jan_code)?.key !== code.key)
+    )
+      return c.json({ error: "invalid_input" }, 400);
+    const aliases = JSON.stringify(equivalentCodes(code.key));
+    args.push(aliases, aliases, aliases);
+    insert = `SELECT ${columns} ${scanGuard}`;
+  }
   const batch = [
-    db
-      .prepare(`INSERT INTO items (id,${keys.join(",")})
-      VALUES (?,${keys.map(() => "?").join(",")}) ${conflict}`)
-      .bind(id, ...Object.values(data.values)),
+    db.prepare(`INSERT INTO items (id,${keys.join(",")}) ${insert} ${conflict}`).bind(...args),
   ];
   if (data.tags) batch.push(...replaceTags(db, data.tags, "SELECT id FROM items WHERE id=?", [id]));
   if (data.signer)

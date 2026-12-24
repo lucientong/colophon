@@ -42,10 +42,10 @@ export const textFields = {
   vinyl: { rpm: "转速 (RPM)", size: "尺寸", color: "盘色", discogs_id: "Discogs 发行 ID" },
   game: { platform: "平台", format: "载体", condition: "品相", igdb_id: "IGDB ID" },
   figure: {
-    ip: "IP",
+    manufacturer: "品牌",
+    line: "产品线 / 系列",
+    ip: "作品 / IP",
     character: "角色",
-    manufacturer: "厂商",
-    line: "系列",
     scale: "比例",
     box_status: "盒况",
     jan_code: "JAN 码",
@@ -57,9 +57,9 @@ export const textFields = {
     grade: "等级",
     scale: "比例",
   },
-  gacha: { ip: "IP", wave: "弹次" },
+  gacha: { manufacturer: "品牌", line: "产品线 / 系列", ip: "作品 / IP", wave: "弹次" },
 } as const;
-export type Variant = { id: string; name: string; secret: boolean; qty: number };
+export type Variant = { id: string; name: string; secret: boolean; qty: number; note?: string };
 type Fields<T> = T extends unknown ? keyof T : never;
 export type TextKey = Fields<(typeof textFields)[Media]>;
 export type Metadata = Partial<Record<TextKey, string>> & {
@@ -69,6 +69,7 @@ export type Metadata = Partial<Record<TextKey, string>> & {
   artist_credit?: string;
   artist_aliases?: string;
   variants?: Variant[];
+  partial_album?: boolean;
   build_status?: KitStatus | null;
   techniques?: KitTechnique[];
 };
@@ -99,7 +100,8 @@ function validVariants(rows: unknown): rows is Variant[] {
   for (const row of rows) {
     if (
       !record(row) ||
-      Object.keys(row).length !== 4 ||
+      Object.keys(row).some((key) => !["id", "name", "secret", "qty", "note"].includes(key)) ||
+      (row.note !== undefined && !validText(row.note, 80)) ||
       !validText(row.id, 80) ||
       row.id !== row.id.trim() ||
       seen.has(row.id) ||
@@ -148,6 +150,8 @@ export function metadataFor(media: Media, value: unknown, reading = false): Meta
       (v === "" || validText(v, key === "artist_credit" ? 300 : 500))
     )
       output[key] = v.trim();
+    else if (media === "gacha" && key === "partial_album" && typeof v === "boolean")
+      output.partial_album = v;
     else if (media === "gacha" && key === "variants" && validVariants(v)) output.variants = v;
     else if (
       media === "model_kit" &&
@@ -168,10 +172,31 @@ export function metadataFor(media: Media, value: unknown, reading = false): Meta
   return output;
 }
 
-export function progress(rows: Variant[]) {
+// Keep the owner's edition evidence but never transfer the condition or holdings of an individual copy.
+export function reusableMetadata(source: Metadata, replaceIds = false): Metadata {
+  const data = { ...source };
+  delete data.box_status;
+  delete data.condition;
+  delete data.has_obi;
+  delete data.build_status;
+  delete data.techniques;
+  if (source.variants)
+    data.variants = source.variants.map(({ id, name, secret }, i) => ({
+      id: replaceIds ? `v${i + 1}` : id,
+      name,
+      secret,
+      qty: 0,
+    }));
+  return data;
+}
+
+export function progress(rows: Variant[], partial = false) {
+  const total = rows.reduce((sum, row) => sum + row.qty, 0);
+  if (partial || !rows.length)
+    return `已收 ${rows.filter((row) => row.qty > 0).length} 款（${total} 件）`;
   function count(secret: boolean) {
     const group = rows.filter((row) => row.secret === secret);
     return `${group.filter((row) => row.qty > 0).length}/${group.length}`;
   }
-  return `常规 ${count(false)} · 隐藏 ${count(true)} · 合计 ${rows.reduce((sum, row) => sum + row.qty, 0)} 件`;
+  return `常规 ${count(false)} · 隐藏 ${count(true)} · 合计 ${total} 件`;
 }

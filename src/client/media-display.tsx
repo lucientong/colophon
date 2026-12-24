@@ -3,11 +3,11 @@ import type { Book } from "../shared/books.ts";
 import { kitStatuses, kitTechniques, progress, type Variant } from "../shared/media.ts";
 import { MediaDisplay as Display } from "./public-media-display.tsx";
 
-function SetTray({ variants }: { variants: Variant[] }) {
+function SetTray({ variants, partial }: { variants: Variant[]; partial?: boolean }) {
   if (!variants.length) return <p>尚未登记套内款式</p>;
   return (
     <div className="capsule-tray">
-      <p>{progress(variants)}</p>
+      <p>{progress(variants, partial)}</p>
       <ul>
         {variants.map((variant) => (
           <li key={variant.id} data-missing={variant.qty === 0} data-secret={variant.secret}>
@@ -53,7 +53,9 @@ export function MediaDisplay({ book, imageUrl }: { book: Book; imageUrl?: string
           )}
         </div>
       )}
-      {book.media_type === "gacha" && <SetTray variants={book.metadata?.variants ?? []} />}
+      {book.media_type === "gacha" && (
+        <SetTray variants={book.metadata?.variants ?? []} partial={book.metadata?.partial_album} />
+      )}
     </>
   );
 }

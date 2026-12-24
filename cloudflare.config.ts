@@ -39,7 +39,7 @@ function preview() {
     }
     const secrets = JSON.parse(readFileSync(path, "utf8"));
     if (
-      Object.keys(secrets).length !== 5 ||
+      Object.keys(secrets).length !== (Object.hasOwn(secrets, "GOOGLE_BOOKS_API") ? 6 : 5) ||
       !Object.values(secrets).every((value) => typeof value === "string" && value.trim()) ||
       !/^https:\/\/[a-z0-9.-]+$/.test(secrets.ADMIN_ORIGIN ?? "") ||
       !/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(secrets.ACCESS_TEAM_DOMAIN ?? "") ||
@@ -94,6 +94,7 @@ export default defineConfig(({ mode }) => {
               ACCESS_AUD: bindings.secret(),
               OWNER_EMAIL: bindings.secret(),
               CSRF_SECRET: bindings.secret(),
+              GOOGLE_BOOKS_API: bindings.secret(),
             }
           : {}),
       },

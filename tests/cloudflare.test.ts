@@ -58,6 +58,11 @@ test("only explicit preview builds can use external Access settings", (t) => {
     assert.equal(JSON.stringify(target).includes(secret), false);
   }
 
+  assert.equal(target.worker?.env.GOOGLE_BOOKS_API?.type, "secret");
+  writeFileSync(path, JSON.stringify({ ...settings, GOOGLE_BOOKS_API: "example-books-key" }));
+  assert.equal(JSON.stringify(preview()).includes("example-books-key"), false);
+  writeFileSync(path, JSON.stringify({ ...settings, unknown: "not-a-binding" }));
+  assert.throws(preview, /external/);
   const origin = "https://colophon-preview.demo-1.workers.dev";
   function withOrigin(ADMIN_ORIGIN: string) {
     writeFileSync(path, JSON.stringify({ ...settings, ADMIN_ORIGIN }));

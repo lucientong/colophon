@@ -1,6 +1,13 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { type Book, type BookStatus, bookStatuses } from "../shared/books.ts";
-import { isKitBacklog, kitStatuses, kitTechniques, mediaNames, progress } from "../shared/media.ts";
+import {
+  isKitBacklog,
+  kitStatuses,
+  kitTechniques,
+  type Media,
+  mediaNames,
+  progress,
+} from "../shared/media.ts";
 import { createBookSearch } from "../shared/search.ts";
 import type { PendingScan } from "./barcodes.ts";
 import { BatchEditor } from "./batch-editor.tsx";
@@ -114,7 +121,9 @@ function BookRow({ book, select }: EntryProps) {
           )}
           {book.metadata?.variants && (
             <>
-              <span className="collection-progress">{progress(book.metadata.variants)}</span>
+              <span className="collection-progress">
+                {progress(book.metadata.variants, book.metadata.partial_album)}
+              </span>
               <span>
                 {book.metadata.variants
                   .map(
@@ -212,6 +221,8 @@ export default function Bookshelf({
     /^\/admin\/scan\/?$/.test(window.location.pathname),
   );
   const [library, setLibrary] = useState<Library>();
+  const [scanLock, setScanLock] = useState<Media | "">("");
+  const [scanReport, setScanReport] = useState("");
   const [pending, setPending] = useState<PendingScan[]>([]);
   const [slots, setSlots] = useState<SlotStart>();
   const [selection, select] = useState<Selection>();
@@ -696,15 +707,24 @@ export default function Bookshelf({
         ))}
       {scanning && index && !slots && !selection && (
         <Scanner
+          lock={scanLock}
+          setLock={setScanLock}
           session={session}
           onExpire={onExpire}
           books={index.books}
           library={library}
           setLibrary={setLibrary}
+          finishBatch={(summary) => {
+            setScanReport(summary);
+            refresh();
+          }}
+          report={scanReport}
           pending={pending}
           setPending={setPending}
           leave={(next) => {
+            setScanReport("");
             if (!next) {
+              setScanLock("");
               setScanning(false);
               requestAnimationFrame(() => scanOpener.current?.focus());
             }

@@ -1,9 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import type { Session } from "./books.ts";
 import study from "./study.svg";
 
 const Bookshelf = lazy(() => import("./bookshelf.tsx"));
-type Status =
-  "checking" | "expired" | "unavailable" | "leaving" | { csrfToken: string; signal: AbortSignal };
+type Status = "checking" | "expired" | "unavailable" | "leaving" | Session;
 
 function useSession() {
   const [status, setStatus] = useState<Status>("checking");
@@ -34,7 +34,7 @@ function useSession() {
           return;
         }
         if (!response.ok) throw new Error();
-        const { expiresAt, csrfToken } = await response.json();
+        const { expiresAt, csrfToken, googleBooks } = await response.json();
         if (controller.signal.aborted) return;
         if (!Number.isSafeInteger(expiresAt) || typeof csrfToken !== "string" || !csrfToken)
           throw new Error();
@@ -47,7 +47,7 @@ function useSession() {
           () => setStatus("expired"),
           Math.min(remaining, 2 ** 31 - 1),
         );
-        setStatus({ csrfToken, signal: controller.signal });
+        setStatus({ csrfToken, googleBooks: googleBooks === true, signal: controller.signal });
       } catch {
         if (!controller.signal.aborted) setStatus("unavailable");
       }

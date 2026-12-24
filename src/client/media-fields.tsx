@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+import type { Book } from "../shared/books.ts";
 import {
   kitStatuses,
   kitTechniques,
@@ -9,33 +11,56 @@ import {
 } from "../shared/media.ts";
 
 import { kitProgressInput } from "./books.ts";
-import { VariantAlbum } from "./variant-album.tsx";
+import { albumInput, VariantAlbum } from "./variant-album.tsx";
 
 export function readMetadata(media: Media, fields: FormData, rows: Variant[]) {
   const data: Metadata = {};
   for (const key of Object.keys(textFields[media]) as TextKey[])
     data[key] = String(fields.get(key) ?? "").trim();
   if (media === "vinyl") data.has_obi = fields.has("has_obi");
-  if (media === "gacha") data.variants = rows.map((row) => ({ ...row, name: row.name.trim() }));
+  if (media === "gacha") return { ...data, ...albumInput(rows, fields) };
   if (media === "model_kit") return { ...data, ...kitProgressInput(fields) };
   return data;
 }
 
 export function MediaFields({
   media,
+  books,
   initial,
   owned,
   rows,
   update,
 }: {
   media: Media;
+  books?: Book[];
   initial?: Metadata;
   owned: boolean;
   rows: Variant[];
   update: (rows: Variant[]) => void;
 }) {
+  const suggestions = useMemo(() => {
+    if (!books || !["figure", "model_kit", "gacha"].includes(media)) return [];
+    const keys = ["manufacturer", "line", "ip", "series"] as const;
+    return keys
+      .filter((key) => Object.hasOwn(textFields[media], key))
+      .map((key) => {
+        const values = new Set<string>();
+        for (const book of books) {
+          const value = book.metadata?.[key];
+          if (value) values.add(value);
+        }
+        return { key, values: [...values] };
+      });
+  }, [books, media]);
   return (
     <>
+      {suggestions.map(({ key, values }) => (
+        <datalist key={key} id={`known-${key}`}>
+          {values.map((value) => (
+            <option key={value} value={value} />
+          ))}
+        </datalist>
+      ))}
       {Object.keys(textFields[media]).length > 0 && (
         <div className="book-pair" key={media}>
           {Object.entries(textFields[media]).map(([key, label]) => (
@@ -43,7 +68,13 @@ export function MediaFields({
               {label}
               <input
                 name={key}
-                list={key === "grade" ? "kit-grades" : undefined}
+                list={
+                  key === "grade"
+                    ? "kit-grades"
+                    : suggestions.some((s) => s.key === key)
+                      ? `known-${key}`
+                      : undefined
+                }
                 maxLength={200}
                 defaultValue={initial?.[key as TextKey] ?? ""}
               />
@@ -96,7 +127,9 @@ export function MediaFields({
           {!owned && <p>入库后可登记进度与工艺。保存为在途或心愿单会清除这两项记录。</p>}
         </div>
       )}
-      {media === "gacha" && <VariantAlbum rows={rows} update={update} />}
+      {media === "gacha" && (
+        <VariantAlbum rows={rows} update={update} initialPartial={initial?.partial_album} />
+      )}
     </>
   );
 }

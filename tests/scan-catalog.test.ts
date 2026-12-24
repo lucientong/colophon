@@ -116,3 +116,25 @@ test("product source only returns exact EAN names, discloses no private fields a
     assert.equal((await lookupProduct(code)).attempts?.[0]?.status, status);
   }
 });
+
+test("reference reuse retains owner-supplied edition evidence but drops per-copy condition", () => {
+  for (const [media_type, specific, common] of [
+    ["figure", { box_status: "未拆" }, { manufacturer: "远帆", character: "海鸟" }],
+    ["game", { condition: "磨损" }, { platform: "掌机" }],
+    ["vinyl", { has_obi: true }, { color: "靛蓝" }],
+  ] as const) {
+    const entry = {
+      ...row,
+      media_type,
+      region: "东岸",
+      edition_note: "首版",
+      metadata: { ...specific, ...common },
+    };
+    const local = catalogRows([entry]);
+    const result = referenceRows(local)[0];
+    assert.deepEqual(result?.metadata, common);
+    assert.equal(result?.region, "东岸");
+    assert.equal(result?.edition_note, "首版");
+    assert.deepEqual(local[0]?.metadata, entry.metadata);
+  }
+});

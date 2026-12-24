@@ -18,8 +18,10 @@ import {
 import { GrantEditor } from "./grant-editor.tsx";
 import { ImageManager } from "./image-manager.tsx";
 import { Lookup } from "./lookup.tsx";
+import { useCompletion } from "./lookup-fields.tsx";
 import { MediaFields, readMetadata } from "./media-fields.tsx";
 import { PublishPreview } from "./publish-preview.tsx";
+import { QuickVariants } from "./quick-variants.tsx";
 import type { SlotStart } from "./shelf-slots.tsx";
 import { SignatureEditor } from "./signature-editor.tsx";
 import { SupplementVariants } from "./variant-album.tsx";
@@ -89,9 +91,28 @@ export function BookEditor({
       : (current ?? { title: "", media_type: scan?.medium, ...scan?.draft });
   if (scan) initial.identifier_value = scan.value;
   const [media, setMedia] = useState<Media>(initial.media_type ?? "book");
+  const publishers = useMemo(() => {
+    const names = new Set<string>();
+    for (const book of books ?? []) {
+      if (book.media_type === media && book.publisher_or_label) names.add(book.publisher_or_label);
+    }
+    return [...names];
+  }, [books, media]);
   const artists = useMemo(() => knownArtists(books, current?.id), [books, current?.id]);
   const [artist, setArtist] = useState(() =>
-    initialArtist(artists, initial, selection.mode === "new"),
+    initialArtist(
+      artists,
+      initial.media_type === "vinyl" ? initial : { title: "" },
+      selection.mode === "new",
+    ),
+  );
+  const completion = useCompletion(
+    media,
+    selection.mode === "new" ? scan : undefined,
+    artists,
+    artist,
+    setArtist,
+    () => setChanged(true),
   );
   const [collectionStatus, setCollectionStatus] = useState(
     receiving ? "owned" : (initial.status ?? "owned"),
@@ -137,22 +158,28 @@ export function BookEditor({
 
   function field(name: keyof typeof labels, placeholder?: string) {
     return (
-      <label>
-        {caption[name]}
-        {name === "title" && " *"}
-        <input
-          name={name}
-          required={name === "title"}
-          maxLength={bookTextLimits[name]}
-          defaultValue={initial[name] ?? ""}
-          placeholder={placeholder}
-          {...(name === "identifier_value" && {
-            onBlur: (event) => setCheckedCode(barcode(event.currentTarget.value)?.key),
-            onChange: () => setCheckedCode(undefined),
-            "aria-describedby": copies.length ? "kit-matches" : undefined,
-          })}
-        />
-      </label>
+      <div>
+        <label>
+          {caption[name]}
+          {name === "title" && " *"}
+          <input
+            name={name}
+            required={name === "title"}
+            list={name === "publisher_or_label" ? "known-publishers" : undefined}
+            maxLength={bookTextLimits[name]}
+            defaultValue={
+              name === "creator" && initial.media_type === "vinyl" ? "" : (initial[name] ?? "")
+            }
+            placeholder={placeholder}
+            {...(name === "identifier_value" && {
+              onBlur: (event) => setCheckedCode(barcode(event.currentTarget.value)?.key),
+              onChange: () => setCheckedCode(undefined),
+              "aria-describedby": copies.length ? "kit-matches" : undefined,
+            })}
+          />
+        </label>
+        {completion.badge(name)}
+      </div>
     );
   }
 
@@ -322,10 +349,37 @@ export function BookEditor({
         />
       );
     }
+    if (
+      selection.mode === "edit" &&
+      selection.seriesScan &&
+      current?.media_type === "gacha" &&
+      current.status === "owned" &&
+      !readOnly
+    )
+      return (
+        <QuickVariants
+          book={current}
+          reference={series?.media_type === "gacha" ? series.metadata : undefined}
+          busy={busy}
+          stale={stale}
+          error={error}
+          onSave={(metadata) => void write({ title: current.title, metadata })}
+          onChange={() => setChanged(true)}
+          onRefresh={() => {
+            if (canLeave()) onRefresh();
+          }}
+          onClose={() => {
+            if (canLeave()) onClose();
+          }}
+        />
+      );
     return (
       <form
         autoComplete="off"
-        onChange={() => setChanged(true)}
+        onChange={(event) => {
+          setChanged(true);
+          if (event.target instanceof HTMLInputElement) completion.edited(event.target.name);
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           const fields = new FormData(event.currentTarget);
@@ -477,39 +531,26 @@ export function BookEditor({
           {scan && (
             <p>
               扫码 · {scan.value}
-              {selection.mode === "new" && scan.draft ? ` · ${scan.source}` : ""}
+              {selection.mode === "new" && scan.source && (!scan.lookup || scan.chosen)
+                ? ` · ${scan.source}`
+                : ""}
               ，请核对媒介和版本后保存。
             </p>
           )}
-          {scan && ((isBook && scan.kind.startsWith("ISBN")) || media === "vinyl") && (
-            <Lookup
-              key={media + scan.key}
-              media={isBook ? "book" : "vinyl"}
-              isbn={scan.key}
-              session={session}
-              onExpire={onExpire}
-              changed={(candidate) => {
-                setChanged(true);
-                if (media !== "vinyl" || !candidate?.creator) return;
-                const name = candidate.creator;
-                setArtist((current) => {
-                  if (current.name.trim()) return current;
-                  if (current.credit || current.id || current.aliases) return { ...current, name };
-                  return initialArtist(
-                    artists,
-                    {
-                      media_type: "vinyl",
-                      title: candidate.title,
-                      creator: name,
-                      metadata: { artist_id: candidate.artist_id },
-                    },
-                    true,
-                  );
-                });
-              }}
-              disabled={busy || stale}
-            />
-          )}
+          {scan &&
+            (completion.result ||
+              (isBook && scan.kind.startsWith("ISBN")) ||
+              media === "vinyl") && (
+              <Lookup
+                key={media + scan.key}
+                canQuery={(isBook && scan.kind.startsWith("ISBN")) || media === "vinyl"}
+                isbn={scan.key}
+                session={session}
+                onExpire={onExpire}
+                completion={completion}
+                disabled={busy || stale}
+              />
+            )}
           {receiving && <p>已选“已入库”，请核对版本后保存。</p>}
           {selection.mode === "copy" && (
             <p>
@@ -527,7 +568,10 @@ export function BookEditor({
               <select
                 value={media}
                 disabled={selection.mode !== "new"}
-                onChange={(e) => setMedia(e.target.value as Media)}
+                onChange={(e) => {
+                  completion.reset(e.currentTarget.form);
+                  setMedia(e.target.value as Media);
+                }}
               >
                 {Object.entries(mediaNames).map(([key, label]) => (
                   <option key={key} value={key}>
@@ -539,15 +583,18 @@ export function BookEditor({
             {field("title")}
             <div className="book-pair">
               {media === "vinyl" ? (
-                <label key="vinyl">
-                  艺人
-                  <input
-                    name="creator"
-                    maxLength={bookTextLimits.creator}
-                    value={artist.name}
-                    onChange={(event) => setArtist({ ...artist, name: event.target.value })}
-                  />
-                </label>
+                <div key="vinyl">
+                  <label>
+                    艺人
+                    <input
+                      name="creator"
+                      maxLength={bookTextLimits.creator}
+                      value={artist.name}
+                      onChange={(event) => setArtist({ ...artist, name: event.target.value })}
+                    />
+                  </label>
+                  {completion.badge("creator")}
+                </div>
               ) : (
                 field("creator")
               )}
@@ -572,6 +619,7 @@ export function BookEditor({
                 artists={artists}
                 readOnly={readOnly}
                 update={(next) => {
+                  completion.edited("creator");
                   setArtist(next);
                   setChanged(true);
                 }}
@@ -591,6 +639,7 @@ export function BookEditor({
                 />
               )}
             <MediaFields
+              books={books}
               media={media}
               initial={initial.metadata}
               owned={collectionStatus === "owned"}
@@ -631,19 +680,53 @@ export function BookEditor({
             {field("aliases", "多个别名用逗号分隔，仅馆主可见")}
             <div className="book-pair">
               {field("publisher_or_label")}
-              {field("edition_note", isBook ? "如 初版一刷" : undefined)}
+              <datalist id="known-publishers">
+                {publishers.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+              <div>
+                {field("edition_note", isBook ? "如 第 27 次重印" : undefined)}
+                {isBook && !readOnly && (
+                  <div className="edition-hints">
+                    {["初版一刷", "重印", "精装", "带腰封"].map((hint) => (
+                      <button
+                        type="button"
+                        key={hint}
+                        onClick={(e) => {
+                          const input = e.currentTarget.form?.elements.namedItem("edition_note");
+                          if (!(input instanceof HTMLInputElement)) return;
+                          const existing = input.value.trim();
+                          const next = existing ? `${existing} · ${hint}` : hint;
+                          if (!existing.includes(hint) && next.length <= input.maxLength) {
+                            input.value = next;
+                            completion.edited("edition_note");
+                            setChanged(true);
+                          }
+                          input.focus();
+                        }}
+                      >
+                        {hint}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               {field("region", "如 日本")}
-              <label>
-                发行年份
-                <input
-                  type="number"
-                  name="release_year"
-                  min="1"
-                  max="9999"
-                  inputMode="numeric"
-                  defaultValue={initial.release_year ?? ""}
-                />
-              </label>
+              <div>
+                <label>
+                  {isBook ? "出版年" : "发行年份"}
+                  <input
+                    type="number"
+                    name="release_year"
+                    min="1"
+                    max="9999"
+                    inputMode="numeric"
+                    defaultValue={initial.release_year ?? ""}
+                  />
+                </label>
+                {completion.badge("release_year")}
+              </div>
               {field("original_title")}
               {field("language")}
             </div>
