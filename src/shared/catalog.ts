@@ -1,6 +1,6 @@
 import { barcode } from "./barcode.ts";
 import { type BookInput, bookTextLimits } from "./books.ts";
-import { isMedia, metadataFor, record } from "./media.ts";
+import { isMedia, metadataFor, record, reusableMetadata } from "./media.ts";
 export type CatalogRow = BookInput & { identifier_value: string };
 export const catalogLimit = 512 * 1024;
 
@@ -47,6 +47,7 @@ function draft(row: unknown): CatalogRow | undefined {
   if (row.metadata !== undefined) {
     const data = metadataFor(row.media_type, row.metadata);
     if (!data || data.build_status !== undefined || data.techniques !== undefined) return;
+    if (data.variants?.some((v) => v.note !== undefined)) return;
     input.metadata = data;
   }
   return { ...input, identifier_value: code.value };
@@ -70,17 +71,7 @@ export function catalogRows(value: unknown): CatalogRow[] {
 export function referenceRows(input: unknown): CatalogRow[] {
   if (Array.isArray(input) && input.length === 0) return [];
   return catalogRows(input).map((row) => {
-    const variants = row.metadata?.variants;
-    if (variants)
-      row.metadata = {
-        ...row.metadata,
-        variants: variants.map(({ name, secret }, i) => ({
-          id: `v${i + 1}`,
-          name,
-          secret,
-          qty: 0,
-        })),
-      };
+    if (row.metadata) row.metadata = reusableMetadata(row.metadata, true);
     return row;
   });
 }

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import type { LookupCandidate, LookupResult, LookupSource } from "../shared/lookup.ts";
+import type { LookupResult, LookupSource } from "../shared/lookup.ts";
 import { barcode } from "./barcodes.ts";
 import type { Session } from "./books.ts";
+import { type Completion, fieldName } from "./lookup-fields.tsx";
 
 export const networks = {
   book: ["Open Library"],
   vinyl: ["MusicBrainz"],
+  booksGoogle: ["Open Library", "Wikidata", "Google Books"],
   books: ["Open Library", "Wikidata"],
   records: ["MusicBrainz", "Wikidata"],
   product: ["UPCitemdb"],
@@ -13,6 +15,7 @@ export const networks = {
 export type Mode = keyof typeof networks;
 export function lookupNote(result: LookupResult) {
   const labels = {
+    weak: "无同码证据",
     matched: "同码",
     missing: "无匹配",
     timeout: "超时",
@@ -27,11 +30,19 @@ export async function requestLookup(
   session: Session,
   signal: AbortSignal,
   onExpire: () => void,
+  retrySources?: LookupSource[],
 ): Promise<LookupResult> {
   const vinyl = media === "vinyl" || media === "records";
   const product = media === "product";
-  const multi = media === "books" || media === "records";
-  const allowed: readonly LookupSource[] = networks[media];
+  const multi = media === "booksGoogle" || media === "books" || media === "records";
+  const sources: readonly LookupSource[] = networks[media];
+  const allowed = multi && retrySources ? retrySources : sources;
+  if (
+    !allowed.length ||
+    allowed.some((name) => !sources.includes(name)) ||
+    (allowed.includes("Google Books") && !session.googleBooks)
+  )
+    throw new Error("unexpected source");
   const abort = AbortSignal.any([session.signal, signal, AbortSignal.timeout(10000)]);
   const response = await fetch(product ? "/api/admin/scan/product" : "/api/admin/scan/lookup", {
     method: "POST",
@@ -42,7 +53,19 @@ export async function requestLookup(
     body: JSON.stringify(
       product
         ? { code: isbn }
-        : { [vinyl ? "vinyl" : "isbn"]: isbn, ...(multi ? { multi: true } : {}) },
+        : {
+            [vinyl ? "vinyl" : "isbn"]: isbn,
+            ...(multi
+              ? {
+                  multi: true,
+                  ...(retrySources
+                    ? { sources: retrySources }
+                    : media === "booksGoogle"
+                      ? { google: true }
+                      : {}),
+                }
+              : {}),
+          },
     ),
   });
   abort.throwIfAborted();
@@ -51,6 +74,7 @@ export async function requestLookup(
   const result: LookupResult = await response.json();
   abort.throwIfAborted();
   if (
+    (result.candidate?.source && !allowed.includes(result.candidate.source)) ||
     ("source" in result && !allowed.includes(result.source)) ||
     result.attempts?.some((a) => !allowed.includes(a.source)) ||
     ("choices" in result && result.choices.some((c) => c.source && !allowed.includes(c.source)))
@@ -59,65 +83,59 @@ export async function requestLookup(
   return result;
 }
 
+function sourceLink(source: LookupSource, url: string | undefined, isbn: string) {
+  if (source === "Open Library") return `https://openlibrary.org/isbn/${isbn}`;
+  if (!url) return;
+  if (source === "MusicBrainz" && /^https:\/\/musicbrainz\.org\/release\/[0-9a-f-]{36}$/i.test(url))
+    return url;
+  if (source === "Wikidata" && /^https:\/\/www\.wikidata\.org\/wiki\/Q\d+$/.test(url)) return url;
+  if (source === "Google Books" && /^https:\/\/books\.google\.com\/books\?id=[\w-]+$/.test(url))
+    return url;
+}
+
 export function Lookup({
   isbn,
-  media = "book",
   session,
   onExpire,
-  changed,
+  completion,
   disabled,
+  canQuery,
 }: {
   isbn: string;
-  media?: "book" | "vinyl";
   session: Session;
   onExpire: () => void;
-  changed: (artist?: LookupCandidate) => void;
+  completion: Completion;
   disabled: boolean;
+  canQuery: boolean;
 }) {
+  const { media, rows, result, open, applied, undo, choose } = completion;
+  const count = Object.keys(applied).length;
   const vinyl = media === "vinyl";
-  const source = vinyl ? "MusicBrainz" : "Open Library";
   const [multi, setMulti] = useState(false);
-  const [report, setReport] = useState("");
+  const [google, setGoogle] = useState(false);
+  const mode: Mode = vinyl
+    ? multi
+      ? "records"
+      : "vinyl"
+    : google
+      ? "booksGoogle"
+      : multi
+        ? "books"
+        : "book";
   const [message, setMessage] = useState("");
-  const [choices, setChoices] = useState<LookupCandidate[]>([]);
+  const [hideQuery, setHideQuery] = useState(!!rows?.length);
   const [loading, setLoading] = useState(false);
   const request = useRef<AbortController | undefined>(undefined);
+  const latest = useRef(completion.receive);
+  useEffect(() => {
+    latest.current = completion.receive;
+  });
   useEffect(() => () => request.current?.abort(), []);
+  const report = result && lookupNote(result);
 
   function matches(form: HTMLFormElement) {
     const field = form.elements.namedItem("identifier_value");
     return field instanceof HTMLInputElement && barcode(field.value)?.key === isbn;
-  }
-
-  function fill(form: HTMLFormElement | null, candidate: LookupCandidate) {
-    if (!form || disabled || session.signal.aborted) return;
-    if (!matches(form)) return setMessage("条码已更改，未填入资料。");
-    let count = 0;
-    let artist: LookupCandidate | undefined;
-    for (const name of [
-      "title",
-      "creator",
-      "publisher_or_label",
-      "release_year",
-      "region",
-      "edition_note",
-    ] as const) {
-      const field = form.elements.namedItem(name);
-      const value = candidate[name];
-      if (
-        field instanceof HTMLInputElement &&
-        !field.value.trim() &&
-        value != null &&
-        !field.matches(":disabled")
-      ) {
-        field.value = String(value);
-        if (vinyl && name === "creator") artist = candidate;
-        count++;
-      }
-    }
-    setChoices([]);
-    if (count) changed(artist);
-    setMessage(`来源 · ${candidate.source ?? source}，已填入 ${count} 项，请核对后保存。`);
   }
 
   async function lookup(form: HTMLFormElement | null) {
@@ -126,91 +144,164 @@ export function Lookup({
     const controller = new AbortController();
     request.current = controller;
     setLoading(true);
-    setReport("");
     setMessage("");
-    setChoices([]);
     try {
-      const result = await requestLookup(
-        multi ? (vinyl ? "records" : "books") : media,
-        isbn,
-        session,
-        controller.signal,
-        onExpire,
-      );
+      const next = await requestLookup(mode, isbn, session, controller.signal, onExpire);
       if (controller.signal.aborted || session.signal.aborted) return;
       if (!matches(form)) return setMessage("条码已更改，未填入资料。");
-      setReport(lookupNote(result));
-      if ("choices" in result) {
-        setChoices(result.choices);
-        return setMessage("有多个搜索结果，请核对下列同码版本，点选后填入。");
-      }
-      if (!result.candidate)
-        return setMessage(
-          result.attempts?.some((a) => a.status !== "missing")
+      const added = latest.current(form, next);
+      if ("source" in next) {
+        if (!added) setMessage("已保留现有填写，请核对候选资料。");
+      } else
+        setMessage(
+          next.attempts?.some((a) => a.status !== "missing")
             ? "部分来源未能完成查询，可重试或手填。"
             : vinyl
               ? "未查到同码黑胶，可手动填写。"
               : "未查到书目，请手动填写。",
         );
-      fill(form, { ...result.candidate, source: result.source });
     } catch {
       if (!controller.signal.aborted && !session.signal.aborted)
-        setMessage(`${source} 暂时无法查询，请稍后重试或手动填写。`);
+        setMessage("暂时无法查询，请稍后重试或手动填写。");
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
   }
+
   return (
     <div className="scan-lookup">
-      <p>
-        查询会将{vinyl ? "条码" : " ISBN"} {isbn} 发送给 {source}
-        {multi ? " 和 Wikidata" : ""}，仅填入空白项。
-      </p>
-      <label className="media-check">
-        <input
-          type="checkbox"
-          checked={multi}
-          disabled={loading || disabled}
-          onChange={(e) => {
-            setMulti(e.target.checked);
-            setReport("");
-            setChoices([]);
-            setMessage("");
-          }}
-        />
-        同时查 Wikidata
-      </label>
-      <button
-        type="button"
-        disabled={loading || disabled}
-        onClick={(e) => void lookup(e.currentTarget.form)}
-      >
-        {loading ? "查询中…" : vinyl ? "查询黑胶" : "查询书目"}
-      </button>
-      <p role="status">{message}</p>
-      {report && <p>{report}</p>}
-      {choices.map((choice, i) => (
-        <div key={JSON.stringify(choice)}>
+      {canQuery && !hideQuery && (
+        <div className="lookup-query">
+          <p>
+            查询会将{vinyl ? "条码" : " ISBN"} {isbn} 发送给 {networks[mode].join("、")}
+            ，仅填入空白项。
+          </p>
+          <div className="lookup-actions">
+            <label className="media-check">
+              <input
+                type="checkbox"
+                checked={multi}
+                disabled={loading || disabled}
+                onChange={(e) => {
+                  setMulti(e.target.checked);
+                  if (!e.target.checked) setGoogle(false);
+                }}
+              />
+              同时查 Wikidata
+            </label>
+            {!vinyl && session.googleBooks && (
+              <label className="media-check">
+                <input
+                  type="checkbox"
+                  checked={google}
+                  disabled={loading || disabled}
+                  onChange={(e) => {
+                    setGoogle(e.target.checked);
+                    if (e.target.checked) setMulti(true);
+                  }}
+                />
+                加查 Google Books
+              </label>
+            )}
+            <button
+              type="button"
+              disabled={loading || disabled}
+              onClick={(e) => void lookup(e.currentTarget.form)}
+            >
+              {loading ? "查询中…" : vinyl ? "查询黑胶" : "查询书目"}
+            </button>
+          </div>
+          <p role="status">{message}</p>
+        </div>
+      )}
+      {count > 0 && (
+        <div className="lookup-applied">
+          <span role="status">
+            来源 · {[...new Set(Object.values(applied).flatMap((item) => item.sources))].join("、")}{" "}
+            · 已补全 {count} 项
+          </span>
           <button
             type="button"
             disabled={loading || disabled}
-            onClick={(e) => fill(e.currentTarget.form, choice)}
+            onClick={(e) => {
+              undo(e.currentTarget.form);
+              setMessage("");
+            }}
           >
-            {i + 1}.{" "}
-            {[
-              choice.title,
-              choice.creator,
-              choice.publisher_or_label,
-              choice.release_year,
-              choice.region,
-              choice.edition_note,
-              choice.source,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+            撤销补全
           </button>
         </div>
-      ))}
+      )}
+      {open.length > 0 && (
+        <section className="lookup-options">
+          <strong>待核对 · 对照实物点选</strong>
+          {open.map(([key, options]) => (
+            <div key={key}>
+              <p>{fieldName(media, key)}</p>
+              <div className="lookup-actions">
+                {options.map((option) => (
+                  <button
+                    type="button"
+                    key={JSON.stringify(option)}
+                    disabled={loading || disabled}
+                    onClick={(e) => choose(e.currentTarget.form, key, option)}
+                  >
+                    {option.value} · {option.sources.join("、")}
+                    {option.weak ? "（无同码证据）" : ""}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={loading || disabled}
+                  onClick={(e) => choose(e.currentTarget.form, key)}
+                >
+                  {key === "title" ? "手填" : "暂留空"}
+                </button>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+      {canQuery && hideQuery && (
+        <button className="lookup-more" type="button" onClick={() => setHideQuery(false)}>
+          重新查询
+        </button>
+      )}
+      {(!!rows?.length || report) && (
+        <details className="lookup-sources">
+          <summary>查看原始来源</summary>
+          {report && <p>{report}</p>}
+          {rows?.map((row) => {
+            const url = sourceLink(row.source, row.sourceUrl, isbn);
+            return (
+              <div key={JSON.stringify(row)}>
+                {url ? (
+                  <a href={url} target="_blank" rel="noreferrer noopener">
+                    {row.source} ↗
+                  </a>
+                ) : (
+                  row.source
+                )}
+                {row.weak && " · 未返回对应条码"}
+                <p>
+                  {[
+                    row.title,
+                    row.creator,
+                    row.publisher_or_label,
+                    row.release_year,
+                    row.region,
+                    row.edition_note,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              </div>
+            );
+          })}
+        </details>
+      )}
     </div>
   );
 }
+
+import "./lookup-fields.css";

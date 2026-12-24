@@ -118,8 +118,11 @@ export async function queryWikidata(code: string, vinyl: boolean): Promise<Looku
     group.push(vinyl ? { ...row, format: { value: format } } : row);
     items.set(id, group);
   }
-  const choices = [...items.values()]
-    .map((group) => edition(group, vinyl))
+  const choices = [...items]
+    .map(([id, group]) => {
+      const row = edition(group, vinyl);
+      return row && { ...row, sourceUrl: `https://www.wikidata.org/wiki/${id}` };
+    })
     .filter((c) => c !== undefined);
   const source = "Wikidata";
   if (!choices[0]) return { candidate: null };

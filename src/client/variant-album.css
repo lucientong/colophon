@@ -75,3 +75,26 @@
   cursor: pointer;
   font-size: 14px;
 }
+.variant-note {
+  grid-column: 1 / -1;
+}
+.quick-series {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.variants[data-quick] .variant-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.variants[data-quick] .variant-card {
+  grid-template-rows: auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.variants[data-quick] .variant-count {
+  border: 0;
+}
+.variants[data-quick] .variant-count span {
+  min-width: 2ch;
+  text-align: center;
+  color: var(--ink);
+}

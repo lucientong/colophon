@@ -15,10 +15,14 @@ function result(status: LookupAttempt["status"], items: LookupCandidate[] = []):
 }
 export async function lookupProduct(code: string): Promise<LookupResult> {
   try {
-    const data = await fetchCatalog(`https://api.upcitemdb.com/prod/trial/lookup?upc=${code}`, {
-      Accept: "application/json",
-      "User-Agent": "Colophon/0.1 ( https://colophon.dkbirdo.com )",
-    });
+    const data = await fetchCatalog(
+      `https://api.upcitemdb.com/prod/trial/lookup?upc=${code}`,
+      {
+        Accept: "application/json",
+        "User-Agent": "Colophon/0.1 ( https://colophon.dkbirdo.com )",
+      },
+      { timeout: 3500 },
+    );
     if (
       !record(data) ||
       data.code !== "OK" ||

@@ -30,7 +30,11 @@ const copy = {
   identifier_norm: "9780306406157",
   revision: 1,
 };
-async function open(t, width = 390, { direct = false, replay = false, initial = [copy] } = {}) {
+async function open(
+  t,
+  width = 390,
+  { direct = false, replay = false, initial = [copy], googleBooks = false } = {},
+) {
   const page = await browser.newPage({ viewport: { width, height: 760 }, serviceWorkers: "block" });
   t.after(() => page.close());
   page.setDefaultTimeout(5000);
@@ -55,7 +59,11 @@ async function open(t, width = 390, { direct = false, replay = false, initial = 
         }
         if (path === "/api/admin/session")
           return route.fulfill({
-            json: { csrfToken: "sample", expiresAt: Math.floor(Date.now() / 1000) + 900 },
+            json: {
+              csrfToken: "sample",
+              googleBooks,
+              expiresAt: Math.floor(Date.now() / 1000) + 900,
+            },
           });
         if (path === "/api/admin/index") return route.fulfill({ json: { items } });
       }
@@ -413,9 +421,10 @@ test("vinyl with ISBN digits shows distinct releases and does not preselect a pr
   });
   await page.locator(".scan-mode select").selectOption("vinyl");
   await scan("9780804429573");
-  await page.locator(".scan-choices button").last().waitFor();
+  await page.locator(".scan-choices summary").click();
   assert.deepEqual(bodies, [{ vinyl: "9780804429573" }]);
-  assert.equal(await page.locator(".scan-found").count(), 0);
+  assert.equal(await page.locator(".scan-found b").innerText(), "海上灯火");
+  assert.equal(await page.getByLabel(/选择入库/).count(), 0);
   await page.locator(".scan-choices button").last().click();
   assert.equal(await page.locator("dialog select").first().inputValue(), "vinyl");
   assert.equal(await page.locator('[name="region"]').inputValue(), "乙");
@@ -423,20 +432,25 @@ test("vinyl with ISBN digits shows distinct releases and does not preselect a pr
   assert.deepEqual(writes, []);
 });
 
-test("an unavailable service stops automatic lookup until re-enabled", async (t) => {
+test("a failed lookup is retryable and does not interrupt the rest of the queue", async (t) => {
   const { page, scan, writes } = await open(t);
-  let calls = 0;
+  const calls = [];
   await page.route("**/api/admin/scan/lookup", (route) => {
-    calls++;
-    return route.fulfill({ status: 503 });
+    calls.push(route.request().postDataJSON().vinyl);
+    if (calls.length === 1) return route.fulfill({ status: 503 });
+    return route.fulfill({ json: { source: "MusicBrainz", candidate: { title: "云岭" } } });
   });
   const mode = page.locator(".scan-mode select");
   await mode.selectOption("vinyl");
   await scan("4006381333931");
-  await page.getByText(/已暂停自动查询/).waitFor();
-  assert.equal(await mode.inputValue(), "");
+  await page.getByText("查询未完成").waitFor();
+  assert.equal(await mode.inputValue(), "vinyl");
   await scan("9780804429573");
-  assert.equal(calls, 1);
+  await page.getByText("云岭", { exact: true }).waitFor();
+  page.on("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: /重试全部失败项/ }).click();
+  await page.getByText("云岭", { exact: true }).nth(1).waitFor();
+  assert.deepEqual(calls, ["4006381333931", "9780804429573", "4006381333931"]);
   assert.deepEqual(writes, []);
 });
 
@@ -458,6 +472,7 @@ test("a local list enriches matching scans only and requires per-item confirmati
   await load([row, { ...row, identifier_value: "96385074", visibility: "public" }]);
   await page.getByText(/第 2 条/).waitFor();
   assert.equal(await page.locator(".scan-found").count(), 0);
+  assert.equal(await page.getByLabel(/选择入库/).count(), 0);
   await load([row]);
   await page.locator(".scan-found").waitFor();
   await load([{ ...row, title: "不可覆盖" }]);
@@ -547,6 +562,7 @@ test("multi-source book selection retains the chosen source and medium", async (
   });
   await page.locator(".scan-mode select").selectOption("books");
   await scan("9780804429573");
+  await page.locator(".scan-choices summary").click();
   await page.locator(".scan-choices button").last().click();
   await page.getByText(/扫码 · 9780804429573 · Wikidata/).waitFor();
   assert.equal(await page.locator("dialog select").first().inputValue(), "book");
@@ -667,5 +683,216 @@ test("a product scan keeps the owner's category and reports a verified title onl
   assert.equal(await page.locator("dialog select").first().inputValue(), "game");
   assert.equal(await page.locator("[name=title]").inputValue(), "晴空");
   assert.deepEqual(requests, [{ code: "4006381333931" }]);
+  assert.deepEqual(writes, []);
+});
+
+test("review agrees on title, leaves conflicts blank and undoes only untouched fields", async (t) => {
+  const { page, button, scan, writes } = await open(t, 390, { googleBooks: true });
+  const requests = [];
+  await page.route("**/api/admin/scan/lookup", (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: {
+        source: "Open Library",
+        candidate: null,
+        choices: [
+          {
+            source: "Open Library",
+            title: "无声的海",
+            creator: "木舟",
+            release_year: 2019,
+            publisher_or_label: "短波社",
+          },
+          {
+            source: "Wikidata",
+            title: "无声的海",
+            creator: "木舟",
+            release_year: 2021,
+            publisher_or_label: "短波社",
+          },
+          {
+            source: "Google Books",
+            title: "无声之海",
+            creator: "远山",
+            weak: true,
+            sourceUrl: "https://books.google.com/books?id=sample",
+          },
+        ],
+      },
+    });
+  });
+  await scan("9780804429573");
+  await button("核对登记").click();
+  await page.getByLabel("加查 Google Books").check();
+  await button("查询书目").click();
+  await button("撤销补全").waitFor();
+  assert.deepEqual(requests, [{ isbn: "9780804429573", multi: true, google: true }]);
+  const input = (name) => page.locator(`[name="${name}"]`);
+  assert.equal(await input("title").inputValue(), "无声的海");
+  assert.equal(await input("release_year").inputValue(), "");
+  await button("2021 · Wikidata").click();
+  assert.equal(await input("release_year").inputValue(), "2021");
+  await button("还原出版年").click();
+  assert.equal(await input("release_year").inputValue(), "");
+  await button("精装").click();
+  await input("creator").fill("馆主手填");
+  await page.locator(".lookup-sources summary").click();
+  assert.equal(
+    await page.locator(".lookup-sources a").last().getAttribute("href"),
+    "https://books.google.com/books?id=sample",
+  );
+  await button("撤销补全").click();
+  assert.equal(await input("title").inputValue(), "");
+  assert.equal(await input("publisher_or_label").inputValue(), "");
+  assert.equal(await input("creator").inputValue(), "馆主手填");
+  assert.equal(await input("edition_note").inputValue(), "精装");
+  assert.ok(
+    await page.locator("dialog .editor-content").evaluate((el) => el.scrollWidth <= el.clientWidth),
+  );
+  assert.deepEqual(writes, []);
+});
+
+test("queued vinyl offers physical fields only as choices and preserves artist edits", async (t) => {
+  const { page, scan, button } = await open(t, 320);
+  await page.route("**/api/admin/scan/lookup", (route) =>
+    route.fulfill({
+      json: {
+        candidate: null,
+        source: "MusicBrainz",
+        choices: ["甲", "乙"].map((region) => ({
+          title: "早春",
+          creator: "北风",
+          region,
+          edition_note: `${region}版`,
+          release_year: 2010,
+        })),
+      },
+    }),
+  );
+  await page.locator(".scan-mode select").selectOption("vinyl");
+  await scan("4006381333931");
+  await page.locator(".scan-choices summary").waitFor();
+  await button("核对登记").click();
+  assert.equal(await page.locator('[name="title"]').inputValue(), "早春");
+  for (const field of ["edition_note", "region", "release_year"])
+    assert.equal(await page.locator(`[name="${field}"]`).inputValue(), "");
+  await button("乙 · MusicBrainz").click();
+  assert.equal(await page.locator('[name="region"]').inputValue(), "乙");
+  await page.locator('[name="creator"]').fill("北风乐队");
+  await button("撤销补全").click();
+  assert.equal(await page.locator('[name="region"]').inputValue(), "");
+  assert.equal(await page.locator('[name="creator"]').inputValue(), "北风乐队");
+});
+
+test("media lock works locally, including ambiguous audio ISBNs, without enabling external requests", async (t) => {
+  const { page, button, scan, lookups } = await open(t, 390);
+  await button("黑胶").click();
+  const prefix = "978788000123";
+  const sum = Array.from(prefix).reduce((s, d, i) => s + Number(d) * (i % 2 ? 3 : 1), 0);
+  await scan(prefix + ((10 - (sum % 10)) % 10));
+  await page.getByText(/可能为黑胶/).waitFor();
+  assert.equal(await page.locator(".scan-mode option[value=books]").count(), 0);
+  await button("核对登记").click();
+  assert.equal(await page.locator("dialog select").first().inputValue(), "vinyl");
+  await button("关闭").click();
+  await page.locator('.scan-lock button[aria-pressed="true"]').waitFor();
+  assert.equal(await button("黑胶").getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator(".scan-mode select").inputValue(), "");
+  assert.deepEqual(lookups, []);
+});
+
+test("retry sends only the failed provider and preserves a previous result", async (t) => {
+  const { page, scan, writes } = await open(t, 390, { googleBooks: true });
+  const sent = [];
+  await page.route("**/api/admin/scan/lookup", (route) => {
+    const body = route.request().postDataJSON();
+    sent.push(body);
+    return route.fulfill({
+      json:
+        sent.length === 1
+          ? {
+              source: "Google Books",
+              candidate: { title: "林中", creator: "初夏" },
+              attempts: [
+                { source: "Google Books", status: "matched" },
+                { source: "Wikidata", status: "timeout" },
+                { source: "Open Library", status: "missing" },
+              ],
+            }
+          : { candidate: null, attempts: [{ source: "Wikidata", status: "missing" }] },
+    });
+  });
+  await page.locator(".scan-mode select").selectOption("booksGoogle");
+  await scan("9780804429573");
+  await page.getByText(/Wikidata 超时/).waitFor();
+  assert.equal(await page.getByLabel(/选择入库/).count(), 0);
+  page.on("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: /重试全部失败项/ }).click();
+  await page.getByLabel(/选择入库/).waitFor();
+  assert.equal(await page.locator(".scan-found b").innerText(), "林中");
+  assert.deepEqual(sent, [
+    { isbn: "9780804429573", multi: true, google: true },
+    { isbn: "9780804429573", multi: true, sources: ["Wikidata"] },
+  ]);
+  assert.equal(writes.length, 0);
+});
+
+test("batch saves only selected clean drafts after confirmation and skips a concurrent copy", async (t) => {
+  const { page, scan, writes, keys, items } = await open(t, 320, { initial: [] });
+  await page.locator(".scan-mode select").selectOption("book");
+  await scan("9780804429573");
+  await scan("9780306406157");
+  await page
+    .getByLabel(/选择入库/)
+    .nth(1)
+    .waitFor();
+  await page.getByLabel(/全选可入库项/).check();
+  const confirm = page.getByRole("button", { name: /批量确认入库/ });
+  assert.ok(
+    await page
+      .locator(".scanner .editor-content")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  );
+  page.once("dialog", (d) => d.dismiss());
+  await confirm.click();
+  assert.equal(writes.length, 0);
+  items.push(copy);
+  page.once("dialog", (d) => d.accept());
+  await confirm.click();
+  await page.getByText(/已私密入库 1 件/).waitFor();
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].identifier_value, "9780804429573");
+  assert.equal(writes[0].visibility, undefined);
+  assert.ok(keys[0]);
+  await page.getByText("待核对 · 1").waitFor();
+  await page.getByRole("button", { name: "查看已有" }).waitFor();
+});
+
+test("switching back to local cancels a lookup until explicitly retried", async (t) => {
+  const { page, scan, writes } = await open(t, 390);
+  const mode = page.locator(".scan-mode select");
+  let count = 0;
+  await page.route("**/api/admin/scan/lookup", (route) => {
+    count++;
+    if (count === 1) return;
+    return route.fulfill({
+      json: { source: "Open Library", candidate: { title: "山海之间", creator: "白露" } },
+    });
+  });
+  await mode.selectOption("book");
+  const started = page.waitForRequest("**/api/admin/scan/lookup");
+  await scan("9780804429573");
+  await started;
+  await mode.selectOption("");
+  await page.getByText(/查询已中断/).waitFor();
+  const retry = page.getByRole("button", { name: /重试全部失败项/ });
+  page.once("dialog", (d) => d.dismiss());
+  await retry.click();
+  assert.equal(count, 1);
+  page.once("dialog", (d) => d.accept());
+  await retry.click();
+  await page.getByText("山海之间", { exact: true }).waitFor();
+  assert.equal(count, 2);
+  assert.equal(await mode.inputValue(), "");
   assert.deepEqual(writes, []);
 });

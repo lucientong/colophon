@@ -1,6 +1,6 @@
 import { type Barcode, barcode } from "../shared/barcode.ts";
 import type { Book, BookInput } from "../shared/books.ts";
-import type { LookupCandidate } from "../shared/lookup.ts";
+import type { LookupResult } from "../shared/lookup.ts";
 import type { Media } from "../shared/media.ts";
 
 export { type Barcode, barcode };
@@ -9,7 +9,10 @@ export type PendingScan = Barcode & {
   draft?: BookInput;
   source?: string;
   note?: string;
-  choices?: LookupCandidate[];
+  lookup?: LookupResult;
+  chosen?: boolean;
+  lookupMode?: import("./lookup.tsx").Mode;
+  writeWarning?: string;
   medium?: Media;
 };
 

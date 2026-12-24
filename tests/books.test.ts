@@ -3,10 +3,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
 import { knownArtists } from "../src/client/artists.ts";
-import { publicBookFields } from "../src/client/books.ts";
+import { copyBook, publicBookFields } from "../src/client/books.ts";
 import { app } from "../src/server/app.ts";
 import { books } from "../src/server/books.ts";
 import { type Book, normalizeIdentifier, parseIdentifier } from "../src/shared/books.ts";
+import { referenceRows } from "../src/shared/catalog.ts";
+import { progress } from "../src/shared/media.ts";
 import { createBookSearch } from "../src/shared/search.ts";
 
 let db: DatabaseSync;
@@ -836,4 +838,140 @@ test("artist identifiers, credits and aliases are validated, editable vinyl meta
     });
     assert.deepEqual((await r.json()).item.metadata, { ...metadata, artist_id });
   }
+});
+
+test("cross-brand character search and partial albums keep quantities and notes private", async () => {
+  const figure = await add({
+    media_type: "figure",
+    metadata: {
+      manufacturer: "晴天工坊",
+      ip: "雾港",
+      line: "精制",
+      character: "小鲸",
+      box_status: "已拆",
+    },
+  });
+  const variant = { id: "first", name: "小鲸", qty: 2, secret: false, note: "一件在书桌" };
+  const metadata = {
+    manufacturer: "纸船",
+    ip: "雾港",
+    line: "海岸",
+    partial_album: true,
+    variants: [variant],
+  };
+  const series = await add({ media_type: "gacha", metadata });
+  const search = createBookSearch([figure, series]);
+  assert.deepEqual(search("雾港 小鲸"), [figure, series]);
+  assert.deepEqual(search("纸船 海岸 小鲸"), [series]);
+  assert.equal(progress(metadata.variants, metadata.partial_album), "已收 1 款（2 件）");
+  assert.equal(copyBook(figure).metadata?.box_status, undefined);
+  assert.deepEqual(copyBook(series).metadata?.variants, [
+    { id: "first", name: "小鲸", qty: 0, secret: false },
+  ]);
+  assert.throws(() =>
+    referenceRows([
+      { media_type: "gacha", title: "海风", identifier_value: "4006381333931", metadata },
+    ]),
+  );
+  const path = `/items/${series.id}`;
+  for (const invalid of [
+    { partial_album: "true" },
+    { variants: [{ ...variant, note: "a".repeat(81) }] },
+    { variants: [{ ...variant, note: " ", other: 2 }] },
+  ]) {
+    await request("PATCH", path, { revision: 1, metadata: invalid }, 400);
+  }
+  const full = [variant, { id: "second", name: "鲸尾", qty: 0, secret: true }];
+  const updated = (
+    await (
+      await request("PATCH", path, {
+        revision: 1,
+        metadata: { variants: full, partial_album: false },
+      })
+    ).json()
+  ).item;
+  assert.deepEqual(updated.metadata, { ...metadata, variants: full, partial_album: false });
+  assert.equal(progress(full, false), "常规 1/1 · 隐藏 0/1 · 合计 2 件");
+  assert.deepEqual(publicBookFields(updated).metadata, { ip: "雾港" });
+  await request("PATCH", path, publish(2, false));
+  assert.deepEqual((await visitor(path)).item.metadata, { ip: "雾港" });
+  await request("PATCH", path, { revision: 3, metadata: { variants: [] } }, 409);
+});
+
+function batchScan(
+  identifier_value: string,
+  key: string | null = crypto.randomUUID(),
+  extra = {},
+  guard = "1",
+) {
+  return books.request(
+    "/items",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Scan-If-New": guard,
+        ...(key ? { "Idempotency-Key": key } : {}),
+      },
+      body: JSON.stringify({ ...scanFields, identifier_value, ...extra }),
+    },
+    { DB },
+  );
+}
+
+test("batch-only guard rejects equivalent codes across devices, without reserving a failed key", async () => {
+  const first = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  const code = "036000291452";
+  assert.equal((await batchScan(code, first)).status, 201);
+  for (const [raw, key] of [
+    [code, first],
+    ["0036000291452", second],
+  ] as const) {
+    const conflict = await batchScan(raw, key, { tags: ["不应出现"], signer_name: "未保存" });
+    assert.equal(conflict.status, 409);
+    assert.deepEqual(await conflict.json(), { error: "scan_replayed" });
+  }
+  for (const table of ["items", "signatures", "tags", "item_tags"]) {
+    assert.equal(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n, 1);
+  }
+  // The user explicitly confirms a second copy on the individual editor.
+  assert.equal((await confirmScan(second, { identifier_value: code })).status, 201);
+  await add({ identifier_value: code });
+  assert.equal(db.prepare("SELECT count(*) AS n FROM items").get()?.n, 3);
+});
+
+test("batch guard matches legacy UPC, padded EAN-8, ISBN-10 and JAN stored only in figure metadata", async () => {
+  await add({ identifier_value: "０３６－０００ ２９１４５２" });
+  assert.equal((await batchScan("0036000291452")).status, 409);
+  await add({ identifier_value: "0000096385074" });
+  assert.equal((await batchScan("96385074")).status, 409);
+  await add({ identifier_value: "0-306-40615-2", status: "wishlist" });
+  assert.equal((await batchScan("9780306406157")).status, 409);
+  await add({ media_type: "figure", metadata: { jan_code: "４９０－１２３４ ５６７８９４" } });
+  assert.equal((await batchScan("4901234567894")).status, 409);
+  // No accidental substring or suffix match.
+  await add({ identifier_value: "A-4006381333931" });
+  assert.equal((await batchScan("4006381333931")).status, 201);
+});
+
+test("batch guard fails closed on malformed flags, missing scan keys and invalid or contradictory codes", async () => {
+  for (const code of ["", "9780306406158", "0000000000000", "custom"]) {
+    assert.equal((await batchScan(code)).status, 400);
+  }
+  assert.equal((await batchScan(scanFields.identifier_value, null)).status, 400);
+  assert.equal(
+    (await batchScan(scanFields.identifier_value, undefined, {}, "invalid")).status,
+    400,
+  );
+  assert.equal(
+    (
+      await batchScan(scanFields.identifier_value, undefined, {
+        media_type: "figure",
+        metadata: { jan_code: "4901234567894" },
+      })
+    ).status,
+    400,
+  );
+  assert.equal(db.prepare("SELECT count(*) AS n FROM items").get()?.n, 0);
 });

@@ -84,6 +84,7 @@ test("alternate ISBN lookup checks exact hyphenated codes, tolerates a primary t
     ],
     candidate: {
       source: "Wikidata",
+      sourceUrl: "https://www.wikidata.org/wiki/Q101",
       title: "回声",
       creator: "北岸",
       publisher_or_label: "纸船",
@@ -209,6 +210,6 @@ test("catalog limit counts streamed bytes without trusting Content-Length", asyn
         { headers: { "Content-Length": "1" } },
       ),
   );
-  await assert.rejects(fetchCatalog("https://example.org", {}, 7), /too large/);
+  await assert.rejects(fetchCatalog("https://example.org", {}, { limit: 7 }), /too large/);
   assert.equal(cancelled, true);
 });

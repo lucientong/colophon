@@ -1,0 +1,86 @@
+.lookup-actions,
+.lookup-applied,
+.edition-hints {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.lookup-applied {
+  color: light-dark(#21654a, #9fdbb3);
+  justify-content: space-between;
+  font-size: 14px;
+}
+.lookup-options,
+.lookup-sources {
+  margin-top: 0.4rem;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.lookup-options strong,
+.book-editor .lookup-badge[data-weak="true"] {
+  color: light-dark(#8b5608, #ffcc7a);
+}
+.edition-hints {
+  gap: 0.2rem;
+  margin-top: 0.3rem;
+}
+.edition-hints button,
+.lookup-options .lookup-actions button {
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  padding: 0.35rem 0.55rem;
+  min-height: 36px;
+  font-size: 13px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.book-editor .edition-hints button {
+  min-height: 32px;
+  padding: 0.1rem 0.35rem;
+  font-size: 12px;
+}
+.lookup-options .lookup-actions button:last-child,
+.lookup-sources summary {
+  color: var(--soft);
+}
+.lookup-sources summary {
+  cursor: pointer;
+  padding-block: 0.4rem;
+}
+.lookup-sources div {
+  border-top: 1px solid var(--rule);
+  padding: 0.45rem 0;
+}
+.lookup-sources a {
+  color: var(--accent);
+}
+.book-editor .lookup-badge {
+  color: light-dark(#21654a, #9fdbb3);
+  font-size: 12px;
+  min-height: 32px;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+  padding: 0;
+}
+
+.lookup-applied span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lookup-options > div {
+  margin-block: 0.4rem;
+}
+.scan-lookup .lookup-more {
+  float: right;
+  font-size: 14px;
+  min-height: 36px;
+  padding: 0;
+}
+.scan-lookup {
+  display: flow-root;
+}

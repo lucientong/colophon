@@ -25,7 +25,7 @@ npm run cf:dev
 [Deploy preview](../.github/workflows/preview.yml) 仅允许受保护的 `master` 推送和在该分支手动触发。若推送只改动根目录 Markdown、`docs/` 或独立评测脚本 `scripts/source-benchmark.mjs`，则跳过发布。先复用 Application checks，成功后在独立运行器串行发布。PR 只做检查。
 
 - 在 GitHub Environment `colophon-preview` 限定只允许 `master` 分支部署，禁止标签和 PR 引用。只在该环境配置三个 secret，即 `CLOUDFLARE_ACCOUNT_ID`、`PREVIEW_D1_ID` 和 `CLOUDFLARE_API_TOKEN`。令牌仅在上传步骤注入，限定预览账号与发布所需权限，不授予 Access、DNS 或账户管理权限。
-- 构建将账号映射为 `PREVIEW_ACCOUNT_ID`，指定 `PREVIEW_KEEP_SECRETS=1`。这要求既有 Worker 已配置五个密钥，禁止同时传入密钥文件或入口开关。检查产物后执行项目锁定版本的 `cf deploy --prebuilt --no-provision`，以提交 SHA 记录版本。GitHub 无需保存馆主资料和 Access 配置，不上传构建归档，不重建自定义域名，不执行远端迁移。
+- 构建将账号映射为 `PREVIEW_ACCOUNT_ID`，指定 `PREVIEW_KEEP_SECRETS=1`。这要求既有 Worker 已配置五项访问控制密钥和单独的 `GOOGLE_BOOKS_API` 加密密钥，禁止同时传入密钥文件或入口开关。检查产物后执行项目锁定版本的 `cf deploy --prebuilt --no-provision`，以提交 SHA 记录版本。GitHub 无需保存馆主资料和 Access 配置，不上传构建归档，不重建自定义域名，不执行远端迁移。
 - 发布前复查远端 `master`。若排队期间有新提交，旧任务会失败。确认新任务已成功，若后续仅改文档或需要重试，在 Actions 中选择 **Deploy preview → Run workflow → master**。迁移拦截、验收与回退见[发布手册](release-runbook.md)。
 
 ## 手动部署隔离预览
@@ -34,7 +34,7 @@ npm run cf:dev
 
 [藏印书房](https://colophon.dkbirdo.com) 的自定义域名由 Cloudflare 控制台管理，指向既有 Worker `colophon-preview`。部署前核对目标账号、域名和[管理路径保护](access.md#启用前)。沿用原 D1 与私有 R2 桶，切换域名无需迁移数据、创建资源或开放桶地址。
 
-设置 `PREVIEW_ACCOUNT_ID`、`PREVIEW_D1_ID` 和 `PREVIEW_SECRETS_FILE`。最后一项必须是当前工作树之外的 JSON 文件绝对路径，仅本人可读，且只含[访问控制文档](access.md)的五个字符串字段，即 `ADMIN_ORIGIN`、`ACCESS_TEAM_DOMAIN`、`ACCESS_AUD`、`OWNER_EMAIL` 和 `CSRF_SECRET`。这些值由部署命令通过 Secret 绑定上传，禁止放入代码、前端变量、截图或日志。账户及数据库 ID 会写入本地构建元数据，不得分享或提交 `.cloudflare/` 目录。
+设置 `PREVIEW_ACCOUNT_ID`、`PREVIEW_D1_ID` 和 `PREVIEW_SECRETS_FILE`。最后一项必须是当前工作树之外的 JSON 文件绝对路径，仅本人可读，必须包含[访问控制文档](access.md)的五个字符串字段，即 `ADMIN_ORIGIN`、`ACCESS_TEAM_DOMAIN`、`ACCESS_AUD`、`OWNER_EMAIL` 和 `CSRF_SECRET`。可额外包含 `GOOGLE_BOOKS_API`。首次部署时一并提供，若只轮换访问控制密钥，应先核对既有 Worker 的 Google Books 绑定，发布后再次验证。不得将 API 密钥放入 GitHub 变量。上述文件中的值由部署命令通过 Secret 绑定上传，禁止放入代码、前端变量、截图或日志。账户及数据库 ID 会写入本地构建元数据，不得分享或提交 `.cloudflare/` 目录。
 
 将 `ADMIN_ORIGIN` 设为 `https://colophon.dkbirdo.com`，保留原 Access 应用、策略和受众。构建与部署使用同一终端，先清除旧的入口开关，防止重新启用 `workers.dev`。
 

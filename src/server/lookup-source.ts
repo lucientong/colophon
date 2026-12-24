@@ -35,9 +35,9 @@ export function failureStatus(error: unknown) {
 export async function fetchCatalog(
   url: string,
   headers: Record<string, string>,
-  limit = 1024 * 1024,
+  { limit = 1024 * 1024, timeout = 5000 } = {},
 ): Promise<unknown> {
-  const signal = AbortSignal.timeout(5000);
+  const signal = AbortSignal.timeout(timeout);
   try {
     const response = await fetch(url, { headers, redirect: "error", signal });
     if (response.status !== 200 || response.redirected || !response.body) {

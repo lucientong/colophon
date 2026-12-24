@@ -1,8 +1,9 @@
-export type LookupSource = "Open Library" | "MusicBrainz" | "Wikidata" | "UPCitemdb";
+export type LookupSource =
+  "Open Library" | "Google Books" | "MusicBrainz" | "Wikidata" | "UPCitemdb";
 
 export type LookupAttempt = {
   source: LookupSource;
-  status: "matched" | "missing" | "timeout" | "unavailable" | "limited";
+  status: "matched" | "weak" | "missing" | "timeout" | "unavailable" | "limited";
 };
 
 export type LookupCandidate = {
@@ -12,6 +13,8 @@ export type LookupCandidate = {
   creator: string | null;
   artist_id?: string;
   source?: LookupSource;
+  sourceUrl?: string;
+  weak?: boolean;
   publisher_or_label: string | null;
   release_year: number | null;
 };

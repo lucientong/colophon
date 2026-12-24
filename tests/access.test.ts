@@ -166,3 +166,11 @@ test("only a same-origin write with a proof bound to the current assertion reach
     assert.equal(response.status, 404);
   }
 });
+
+test("session only advertises Google Books availability to the authenticated owner", async () => {
+  const configured = { ...env, GOOGLE_BOOKS_API: "fixture-only-key" };
+  await denied(await app.request(sessionUrl, {}, configured));
+  const result = await app.request(sessionUrl, { headers }, configured);
+  const body = await result.json();
+  assert.deepEqual(body, { csrfToken: body.csrfToken, expiresAt: now + 600, googleBooks: true });
+});

@@ -1,8 +1,19 @@
 import { useRef, useState } from "react";
-import { progress, type Variant } from "../shared/media.ts";
+import { type Metadata, progress, type Variant } from "../shared/media.ts";
 import "./variant-album.css";
 
 type Props = { rows: Variant[]; update: (rows: Variant[]) => void };
+
+export function albumInput(rows: Variant[], fields: FormData) {
+  return {
+    variants: rows.map(({ note, ...row }) => ({
+      ...row,
+      name: row.name.trim(),
+      ...(note?.trim() ? { note: note.trim() } : {}),
+    })),
+    partial_album: fields.has("partial_album"),
+  };
+}
 
 function makeVariant(name = "", secret = false): Variant {
   return { id: crypto.randomUUID(), name, secret, qty: 0 };
@@ -97,7 +108,10 @@ export function SupplementVariants({
     </details>
   );
 }
-export function VariantAlbum({ rows, update }: Props) {
+type AlbumProps = Props & { initialPartial?: boolean; reference?: Metadata; quick?: boolean };
+
+export function VariantAlbum({ rows, update, initialPartial, reference, quick }: AlbumProps) {
+  const [partial, setPartial] = useState(initialPartial ?? rows.length === 0);
   const [editing, setEditing] = useState(false);
   function edit(id: string, patch: Partial<Variant>) {
     update(rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
@@ -106,18 +120,19 @@ export function VariantAlbum({ rows, update }: Props) {
     ({ name, qty }) => !name.trim() || !Number.isInteger(qty) || qty < 0 || qty > 999999,
   );
   return (
-    <section className="variants">
+    <section className="variants" data-quick={quick}>
+      {partial && <input type="hidden" name="partial_album" value="1" />}
       <div className="variant-toolbar">
-        <strong>款式图鉴</strong>
+        <strong>{partial ? "已知款式" : "款式图鉴"}</strong>
         {rows.length > 0 && (
           <button type="button" disabled={incomplete} onClick={() => setEditing(!editing)}>
             {editing || incomplete ? "返回图鉴" : "编辑款式"}
           </button>
         )}
       </div>
-      <p aria-live="polite">{incomplete ? "请填写款名和有效数量。" : progress(rows)}</p>
+      <p aria-live="polite">{incomplete ? "请填写款名和有效数量。" : progress(rows, partial)}</p>
       {editing || incomplete ? (
-        rows.map(({ id, name, secret, qty }, index) => (
+        rows.map(({ id, name, secret, qty, note }, index) => (
           <div key={id} className="variant-edit">
             <input
               aria-label={`款式 ${index + 1}`}
@@ -157,6 +172,16 @@ export function VariantAlbum({ rows, update }: Props) {
                 max={999999}
                 value={Number.isNaN(qty) ? "" : qty}
                 onChange={(e) => edit(id, { qty: e.target.valueAsNumber })}
+              />
+            </label>
+            <label className="variant-note">
+              私人短备注
+              <input
+                aria-label={`${name || index + 1} 私人短备注`}
+                placeholder="如 1 件未拆，1 件摆在书桌"
+                maxLength={80}
+                value={note ?? ""}
+                onChange={(e) => edit(id, { note: e.target.value })}
               />
             </label>
           </div>
@@ -204,19 +229,70 @@ export function VariantAlbum({ rows, update }: Props) {
           ))}
         </div>
       )}
-      <button
-        type="button"
-        disabled={rows.length >= 200}
-        onClick={() => {
-          setEditing(true);
-          update([...rows, makeVariant()]);
-        }}
-      >
-        ＋ 添加款式
-      </button>
+      {(!rows.length || (partial && !editing)) && (
+        <button
+          type="button"
+          disabled={rows.length >= 200}
+          onClick={() => {
+            setPartial(true);
+            setEditing(true);
+            update([...rows, { ...makeVariant(), qty: 1 }]);
+          }}
+        >
+          {rows.length ? "＋ 记下新收的款式" : "只记手中这一款"}
+        </button>
+      )}
+      {(editing || incomplete) && rows.length > 0 && (
+        <button
+          type="button"
+          disabled={rows.length >= 200}
+          onClick={() => {
+            setEditing(true);
+            update([...rows, makeVariant()]);
+          }}
+        >
+          ＋ 添加款式
+        </button>
+      )}
+      {reference?.variants && (
+        <SupplementVariants
+          rows={rows}
+          reference={reference.variants}
+          update={(next) => {
+            // Only a compatible full reference can establish the total.
+            const full =
+              !reference.partial_album &&
+              next.every((row) =>
+                reference.variants?.some(
+                  (ref) => ref.name.trim() === row.name.trim() && ref.secret === row.secret,
+                ),
+              );
+            setPartial(!full);
+            update(next);
+            setEditing(false);
+          }}
+        />
+      )}
+      {rows.length > 0 && (
+        <details className="variant-paste">
+          <summary>{partial ? "完善整套图鉴" : "调整图鉴范围"}</summary>
+          <p>只记了部分款式时不显示收集比例。常规和隐藏款都已列出后再标为完整。</p>
+          <button
+            type="button"
+            disabled={incomplete}
+            onClick={() => {
+              setPartial(!partial);
+              update(rows);
+            }}
+          >
+            {partial ? "已列出全部款式" : "仅记录部分款式"}
+          </button>
+        </details>
+      )}
       <PasteNames
         rows={rows}
         update={(all) => {
+          if (!rows.length) setPartial(false);
           update(all);
           setEditing(false);
         }}

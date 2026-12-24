@@ -1,16 +1,20 @@
-import { useCallback, useEffect, useState } from "react";
-import type { LookupCandidate } from "../shared/lookup.ts";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { LookupCandidate, LookupResult, LookupSource } from "../shared/lookup.ts";
 import type { Media } from "../shared/media.ts";
 import type { PendingScan } from "./barcodes.ts";
 import type { Session } from "./books.ts";
-import { lookupNote, type Mode, requestLookup } from "./lookup.tsx";
+import { lookupNote, type Mode, networks, requestLookup } from "./lookup.tsx";
+import { reviewLookup } from "./review-lookup.ts";
+import { failedResult, failedSources, mergeRetry } from "./scan-review.ts";
 
 export type { Mode };
 export function medium(mode: Mode) {
   if (mode === "records") return "vinyl";
-  if (mode === "books") return "book";
+  if (mode === "books" || mode === "booksGoogle") return "book";
   return mode === "product" ? "other" : mode;
 }
+
+// Only for a release explicitly selected by its owner.
 export function suggestion(media: Media, candidate: LookupCandidate) {
   return {
     media_type: media,
@@ -26,7 +30,19 @@ export function suggestion(media: Media, candidate: LookupCandidate) {
   };
 }
 
-// Only newly scanned codes enter this short-lived list. Closing the scanner cancels permission.
+function patchFor(entry: PendingScan, result: LookupResult): Partial<PendingScan> {
+  const lookup = mergeRetry(entry.lookup, result);
+  const { rows, draft } = reviewLookup(entry.medium ?? "other", lookup);
+  const failed = failedSources(lookup);
+  const note = [
+    lookupNote(lookup),
+    !rows.length && !failed.length ? "未查到同码版本，可手填或载入清单。" : "",
+  ]
+    .filter(Boolean)
+    .join("。");
+  return { lookup, note, draft: rows.length ? draft : undefined, source: rows[0]?.source };
+}
+
 export function useScanLookup(
   session: Session,
   onExpire: () => void,
@@ -34,74 +50,86 @@ export function useScanLookup(
 ) {
   const [mode, setMode] = useState<Mode | "">("");
   const [jobs, setJobs] = useState<PendingScan[]>([]);
-  const [next, setNext] = useState(0);
-  const first = jobs[0];
+  const running = useRef(new Map<string, AbortController>());
+  const nextStart = useRef(0);
+  const stop = useCallback(() => {
+    for (const controller of running.current.values()) controller.abort();
+    running.current.clear();
+  }, []);
+  useEffect(() => stop, [stop]);
+
+  // Stagger starts to respect provider quotas, but a slow response need not
+  // block the next item. Only a user action can queue a new or failed scan.
   useEffect(() => {
-    if (!mode || !first || session.signal.aborted) return;
-    const controller = new AbortController();
-    const { signal } = controller;
+    const active = running.current;
+    const first = jobs.find((j) => !active.has(j.scanId));
+    const target = first?.lookupMode;
+    if (!first || !target || active.size >= 2 || session.signal.aborted) return;
     const timer = window.setTimeout(
       async () => {
-        let failed = false;
-        let patch: Partial<PendingScan>;
+        const controller = new AbortController();
+        const { signal } = controller;
+        active.set(first.scanId, controller);
+        nextStart.current = Date.now() + (target === "product" ? 1600 : 1200);
+        setJobs((list) => [...list]);
+        const failed = failedSources(first.lookup);
+        let result: LookupResult;
         try {
-          const result = await requestLookup(mode, first.key, session, signal, onExpire);
-          const note = lookupNote(result);
-          if (result.candidate)
-            patch = {
-              draft: suggestion(first.medium ?? medium(mode), result.candidate),
-              source: result.source,
-              note,
-            };
-          else if ("choices" in result)
-            patch = { choices: result.choices, source: result.source, note };
-          else {
-            const partial = result.attempts?.some((a) => a.status !== "missing");
-            failed = Boolean(partial && result.attempts?.every((a) => a.status !== "missing"));
-            patch = {
-              note: [
-                note,
-                failed
-                  ? "已暂停自动查询，可稍后重试。"
-                  : partial
-                    ? "部分来源未完成，可重试或手填。"
-                    : "未查到同码版本，可手填或载入清单。",
-              ]
-                .filter(Boolean)
-                .join("。"),
-            };
-          }
+          result = await requestLookup(
+            target,
+            first.key,
+            session,
+            signal,
+            onExpire,
+            failed.length ? failed : undefined,
+          );
         } catch {
-          failed = true;
-          patch = { note: "查询服务暂不可用，已暂停自动查询。可稍后重新查询。" };
+          result = failedResult(failed.length ? failed : networks[target]);
         }
         if (signal.aborted || session.signal.aborted) return;
-        setQueue((items) =>
-          items.map((item) =>
-            item.scanId === first.scanId && !item.draft ? { ...item, ...patch } : item,
-          ),
+        const patch = patchFor(first, result);
+        setQueue((list) =>
+          list.map((item) => (item.scanId === first.scanId ? { ...item, ...patch } : item)),
         );
-        setNext(Date.now() + (mode === "product" ? 1550 : 1100));
-        if (failed) {
-          setJobs([]);
-          setMode("");
-        } else setJobs((prev) => prev.filter((job) => job !== first));
+        active.delete(first.scanId);
+        setJobs((list) => list.filter((job) => job.scanId !== first.scanId));
       },
-      Math.max(0, next - Date.now()),
+      Math.max(0, nextStart.current - Date.now()),
     );
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [mode, first, session, onExpire, setQueue, next]);
+    return () => window.clearTimeout(timer);
+  }, [jobs, session, onExpire, setQueue]);
+
   return {
     mode,
     jobs,
     change: (value: Mode | "") => {
+      stop();
       setJobs([]);
       setMode(value);
     },
-    remove: (id: string) => setJobs((list) => list.filter((j) => j.scanId !== id)),
+    remove: (id: string) => {
+      running.current.get(id)?.abort();
+      running.current.delete(id);
+      setJobs((list) => list.filter((j) => j.scanId !== id));
+    },
     enqueue: useCallback((entry: PendingScan) => setJobs((list) => [...list, entry]), []),
+    retry: (entries: PendingScan[]) => {
+      const sources = new Set(
+        entries.flatMap((e): readonly LookupSource[] =>
+          e.lookupMode && !e.lookup ? networks[e.lookupMode] : failedSources(e.lookup),
+        ),
+      );
+      if (
+        !entries.length ||
+        !window.confirm(
+          `仅重试 ${entries.length} 条失败或中断的来源，按原查询发送对应号码到 ${[...sources].join("、")}。继续？`,
+        )
+      )
+        return;
+      setJobs((list) => [
+        ...list,
+        ...entries.filter((e) => !list.some((j) => j.scanId === e.scanId)),
+      ]);
+    },
   };
 }

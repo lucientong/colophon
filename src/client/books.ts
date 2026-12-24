@@ -6,6 +6,7 @@ import {
   kitStatuses,
   kitTechniques,
   metadataFor,
+  reusableMetadata,
   validTags,
 } from "../shared/media.ts";
 import { publicMetadata } from "../shared/public-media.ts";
@@ -26,7 +27,7 @@ import { matchesCode } from "../shared/search.ts";
 
 export const statusNames = { owned: "已入库", preorder: "在途", wishlist: "心愿单" };
 
-export type Session = { csrfToken: string; signal: AbortSignal };
+export type Session = { googleBooks?: boolean; csrfToken: string; signal: AbortSignal };
 
 export function createShelfNotice(show: (text: string) => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -81,14 +82,7 @@ export function copyBook(book: Book): BookInput {
     edition_note,
     release_year,
   } = book;
-  const metadata = book.metadata && { ...book.metadata };
-  if (metadata?.variants) {
-    metadata.variants = metadata.variants.map((row) => ({ ...row, qty: 0 }));
-  }
-  if (book.media_type === "model_kit" && metadata) {
-    delete metadata.build_status;
-    delete metadata.techniques;
-  }
+  const metadata = book.metadata && reusableMetadata(book.metadata);
   return {
     title,
     creator,
@@ -112,6 +106,7 @@ export async function requestBooks(
     batch?: boolean;
     method: "PATCH" | "DELETE" | "POST";
     scanId?: string;
+    onlyNew?: boolean;
     id?: string;
     body: object;
   },
@@ -135,6 +130,7 @@ export async function requestBooks(
           !options.batch &&
           options.scanId && {
             "Idempotency-Key": options.scanId,
+            ...(options.onlyNew ? { "X-Scan-If-New": "1" } : {}),
           }),
       },
       body: JSON.stringify(options.body),

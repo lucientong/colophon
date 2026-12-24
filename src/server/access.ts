@@ -8,6 +8,7 @@ export type AccessEnv = {
     ACCESS_AUD: string;
     OWNER_EMAIL: string;
     CSRF_SECRET: string;
+    GOOGLE_BOOKS_API?: string;
     ASSETS?: { fetch(request: Request): Promise<Response> };
   };
   Variables: { expiresAt: number };
@@ -99,6 +100,7 @@ export const session: Handler<AccessEnv> = async (c) => {
   );
   return c.json({
     expiresAt: c.get("expiresAt"),
+    ...(c.env.GOOGLE_BOOKS_API?.trim() ? { googleBooks: true } : {}),
     csrfToken: base64url.encode(new Uint8Array(proof)),
   });
 };
