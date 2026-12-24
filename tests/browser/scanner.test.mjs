@@ -374,3 +374,105 @@ test("owner filters keep their height and native arrows during index reload", as
     ),
   );
 });
+
+test("automatic lookup uses only opted-in new codes, skips copies and keeps the draft private", async (t) => {
+  const { page, scan, button, lookups, writes } = await open(t);
+  const mode = page.locator(".scan-mode select");
+  await scan("4006381333931");
+  await mode.selectOption("book");
+  await scan("96385074");
+  await scan("9780306406157");
+  await scan("9780804429573");
+  await page.locator(".scan-found").waitFor();
+  await scan("0-8044-2957-X");
+  assert.deepEqual(lookups, [{ isbn: "9780804429573" }]);
+  await page.locator(".scanner li").first().getByRole("button", { name: "核对登记" }).click();
+  assert.equal(await page.locator('[name="title"]').inputValue(), "纸上的海");
+  await button("关闭").click();
+  assert.equal(await mode.inputValue(), "");
+  assert.deepEqual(writes, []);
+});
+
+test("vinyl with ISBN digits shows distinct releases and does not preselect a pressing", async (t) => {
+  const { page, scan, writes } = await open(t);
+  const bodies = [];
+  await page.route("**/api/admin/scan/lookup", (route) => {
+    bodies.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: {
+        source: "MusicBrainz",
+        candidate: null,
+        choices: ["甲", "乙"].map((region) => ({
+          title: "海上灯火",
+          creator: "林风",
+          region,
+          edition_note: `${region}版`,
+        })),
+      },
+    });
+  });
+  await page.locator(".scan-mode select").selectOption("vinyl");
+  await scan("9780804429573");
+  await page.locator(".scan-choices button").last().waitFor();
+  assert.deepEqual(bodies, [{ vinyl: "9780804429573" }]);
+  assert.equal(await page.locator(".scan-found").count(), 0);
+  await page.locator(".scan-choices button").last().click();
+  assert.equal(await page.locator("dialog select").first().inputValue(), "vinyl");
+  assert.equal(await page.locator('[name="region"]').inputValue(), "乙");
+  assert.equal(await page.locator('[name="edition_note"]').inputValue(), "乙版");
+  assert.deepEqual(writes, []);
+});
+
+test("an unavailable service stops automatic lookup until re-enabled", async (t) => {
+  const { page, scan, writes } = await open(t);
+  let calls = 0;
+  await page.route("**/api/admin/scan/lookup", (route) => {
+    calls++;
+    return route.fulfill({ status: 503 });
+  });
+  const mode = page.locator(".scan-mode select");
+  await mode.selectOption("vinyl");
+  await scan("4006381333931");
+  await page.getByText(/已暂停自动查询/).waitFor();
+  assert.equal(await mode.inputValue(), "");
+  await scan("9780804429573");
+  assert.equal(calls, 1);
+  assert.deepEqual(writes, []);
+});
+
+test("a local list enriches matching scans only and requires per-item confirmation", async (t) => {
+  const { page, scan, button, lookups, writes } = await open(t, 320);
+  const row = {
+    media_type: "gacha",
+    identifier_value: "4006381333931",
+    title: "松林来客",
+    metadata: { ip: "松林", variants: [{ id: "demo", name: "晚风", secret: false, qty: 1 }] },
+  };
+  const load = (rows) =>
+    page.locator('input[accept*="json"]').setInputFiles({
+      name: "sample.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(rows)),
+    });
+  await scan(row.identifier_value);
+  await load([row, { ...row, identifier_value: "96385074", visibility: "public" }]);
+  await page.getByText(/第 2 条/).waitFor();
+  assert.equal(await page.locator(".scan-found").count(), 0);
+  await load([row]);
+  await page.locator(".scan-found").waitFor();
+  await load([{ ...row, title: "不可覆盖" }]);
+  await page.getByText("松林来客", { exact: true }).waitFor();
+  assert.equal(await page.locator(".scanner li").count(), 1);
+  await button("核对登记").click();
+  assert.equal(await page.locator("dialog select").first().inputValue(), "gacha");
+  assert.equal(await page.locator("[name=ip]").inputValue(), "松林");
+  assert.equal(await page.getByLabel("已收 晚风").isChecked(), true);
+  assert.deepEqual(writes, []);
+  page.on("dialog", (dialog) => dialog.accept());
+  await button("保存藏品").click();
+  await page.getByText("待核对 · 0").waitFor();
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].visibility, undefined);
+  assert.equal(writes[0].metadata.variants[0].name, "晚风");
+  assert.deepEqual(lookups, []);
+});

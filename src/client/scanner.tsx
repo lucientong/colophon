@@ -2,19 +2,33 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Book } from "../shared/books.ts";
 import { mediaNames } from "../shared/media.ts";
 import { barcode, indexBarcodes, type PendingScan, scanId } from "./barcodes.ts";
-import { copyStatus } from "./books.ts";
+import { copyStatus, type Session } from "./books.ts";
 import { Camera } from "./camera.tsx";
 import type { Selection } from "./editor.tsx";
+import { scanDrafts } from "./scan-drafts.ts";
+import { providers, suggestion, useScanLookup } from "./scan-lookup.ts";
+import { ScanPhoto } from "./scan-photo.tsx";
 
 type Props = {
   books: Book[];
-  signal: AbortSignal;
+  session: Session;
+  onExpire: () => void;
   pending: PendingScan[];
   setPending: React.Dispatch<React.SetStateAction<PendingScan[]>>;
   leave: (selection?: Selection) => void;
 };
 
-export function Scanner({ books, signal, pending: queue, setPending: setQueue, leave }: Props) {
+export function Scanner({
+  books,
+  session,
+  onExpire,
+  pending: queue,
+  setPending: setQueue,
+  leave,
+}: Props) {
+  const { signal } = session;
+  const { mode, jobs, change, enqueue, remove } = useScanLookup(session, onExpire, setQueue);
+  const listFile = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const [seen] = useState(() => new Set(queue.map((item) => item.key)));
@@ -43,7 +57,12 @@ export function Scanner({ books, signal, pending: queue, setPending: setQueue, l
         setMessage(`${code.value} 已在队列，已忽略重复扫码。`);
       } else {
         seen.add(code.key);
-        const entry = { ...code, scanId: scanId() };
+        const eligible = mode === "book" ? code.kind.startsWith("ISBN") : code.value.length >= 12;
+        const entry: PendingScan = { ...code, scanId: scanId() };
+        if (mode && eligible && !matches.has(code.key)) {
+          entry.medium = mode;
+          enqueue(entry);
+        }
         setQueue((items) => [entry, ...items]);
         setMessage(
           `已加入 ${code.value} · ${matches.has(code.key) ? "馆内已有" : "未找到同码藏品"}`,
@@ -51,8 +70,37 @@ export function Scanner({ books, signal, pending: queue, setPending: setQueue, l
       }
       return true;
     },
-    [matches, setQueue, seen],
+    [matches, setQueue, seen, mode, enqueue],
   );
+
+  async function loadDrafts(file: File) {
+    if (file.size > 512 * 1024) return setMessage("清单超过 512 KB，请拆分后载入。");
+    try {
+      const entries = scanDrafts(JSON.parse(await file.text()));
+      if (!dialog.current?.open || signal.aborted) return;
+      change("");
+      const imported = new Map(entries.map((e) => [e.key, e]));
+      const added = entries.filter((e) => !seen.has(e.key));
+      for (const entry of added) seen.add(entry.key);
+      setQueue((items) => [
+        ...added,
+        ...items.map((item) => {
+          const draft = imported.get(item.key);
+          if (!draft || item.draft) return item;
+          return { ...draft, value: item.value, kind: item.kind, scanId: item.scanId };
+        }),
+      ]);
+      setMessage(`已载入 ${entries.length} 条，新增 ${added.length} 条待核对。`);
+    } catch (e) {
+      setMessage(
+        e instanceof SyntaxError
+          ? "请使用有效的 JSON 清单。"
+          : e instanceof Error
+            ? e.message
+            : "无法读取清单。",
+      );
+    }
+  }
 
   return (
     <dialog
@@ -71,7 +119,29 @@ export function Scanner({ books, signal, pending: queue, setPending: setQueue, l
         </button>
       </div>
       <div className="editor-content">
-        <p>扫码枪请以回车结束，也可手输。条码只在本机查重，切到后台或退出将清空队列。</p>
+        <div className="scan-mode">
+          <label>
+            扫码后
+            <select
+              value={mode}
+              onChange={(e) => {
+                const v = e.currentTarget.value;
+                change(v === "book" || v === "vinyl" ? v : "");
+                setMessage("");
+                field.current?.focus();
+              }}
+            >
+              <option value="">仅查馆内</option>
+              <option value="book">查书 · Open Library</option>
+              <option value="vinyl">查黑胶 · MusicBrainz</option>
+            </select>
+          </label>
+          <p>
+            {mode
+              ? `本轮新扫且馆内没有的${mode === "book" ? " ISBN" : "商品条码"}会发送至 ${providers[mode]}。仅发送号码，离开扫码页停止查询。`
+              : "默认仅在本机查重。选择查书或查黑胶后，新扫条码会发给对应资料库。"}
+          </p>
+        </div>
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -87,7 +157,7 @@ export function Scanner({ books, signal, pending: queue, setPending: setQueue, l
             ref={field}
             autoComplete="off"
             spellCheck={false}
-            placeholder="ISBN · EAN · JAN · UPC-A"
+            placeholder="扫码枪回车或手输条码"
           />
           <button type="submit" className="primary">
             加入
@@ -107,12 +177,34 @@ export function Scanner({ books, signal, pending: queue, setPending: setQueue, l
           >
             {camera ? "关闭相机" : "开启相机"}
           </button>
-          <span role="status">{message}</span>
+          {!camera && <ScanPhoto key={mode} signal={signal} onRead={add} onMessage={setMessage} />}
         </div>
+        <div className="scan-line scan-file" hidden={camera}>
+          <input
+            hidden
+            type="file"
+            ref={listFile}
+            accept=".json,application/json"
+            aria-label="选择清单文件"
+            onChange={(e) => {
+              const file = e.currentTarget.files?.[0];
+              e.currentTarget.value = "";
+              if (file) void loadDrafts(file);
+            }}
+          />
+          <button type="button" onClick={() => listFile.current?.click()}>
+            载入清单
+          </button>
+          <span>本机 JSON · 逐件确认后保存</span>
+        </div>
+        <p role="status">{message}</p>
+        <p className="scan-warning">切到后台、刷新或退出会清空待核对队列。</p>
         <h3>待核对 · {queue.length}</h3>
         <ol>
           {queue.map((code) => {
             const copies = matches.get(code.key) ?? [];
+            const pending = jobs.some((j) => j.scanId === code.scanId);
+            const draft = code.draft;
             return (
               <li key={code.key}>
                 <div className="scan-line">
@@ -121,8 +213,9 @@ export function Scanner({ books, signal, pending: queue, setPending: setQueue, l
                   <button
                     type="button"
                     onClick={() => {
+                      remove(code.scanId);
                       seen.delete(code.key);
-                      setQueue(queue.filter((item) => item.key !== code.key));
+                      setQueue((items) => items.filter((item) => item.key !== code.key));
                       setMessage("已移除该条码。");
                       field.current?.focus();
                     }}
@@ -130,6 +223,51 @@ export function Scanner({ books, signal, pending: queue, setPending: setQueue, l
                     移除
                   </button>
                 </div>
+                {pending && <p>正在查询资料…</p>}
+                {code.note && <p>{code.note}</p>}
+                {draft && (
+                  <div className="scan-found">
+                    <b>{draft.title}</b>
+                    <p>
+                      {[
+                        draft.media_type && mediaNames[draft.media_type],
+                        draft.creator,
+                        draft.edition_note,
+                        code.source,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  </div>
+                )}
+                {code.choices && (
+                  <div className="scan-choices">
+                    <p>找到多个同码版本，请选择</p>
+                    {code.choices.map((choice, i) => (
+                      <button
+                        type="button"
+                        key={JSON.stringify([choice, i])}
+                        onClick={() =>
+                          leave({
+                            mode: "new",
+                            scan: { ...code, draft: suggestion("vinyl", choice) },
+                          })
+                        }
+                      >
+                        {[
+                          choice.title,
+                          choice.creator,
+                          choice.publisher_or_label,
+                          choice.region,
+                          choice.release_year,
+                          choice.edition_note,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {copies.map((book) => (
                   <div key={book.id}>
                     <p>
@@ -152,10 +290,19 @@ export function Scanner({ books, signal, pending: queue, setPending: setQueue, l
                 ))}
                 {!copies.length && (
                   <div className="scan-line">
-                    <span>未找到同码藏品</span>
+                    <span>
+                      {draft
+                        ? "待确认"
+                        : code.medium
+                          ? mediaNames[code.medium]
+                          : code.kind.startsWith("ISBN")
+                            ? "ISBN · 请核对载体"
+                            : "请核对媒介"}
+                    </span>
                     <button
                       type="button"
                       className="primary"
+                      disabled={pending}
                       onClick={() => leave({ mode: "new", scan: code })}
                     >
                       核对登记

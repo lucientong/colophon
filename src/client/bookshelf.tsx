@@ -693,7 +693,8 @@ export default function Bookshelf({
         ))}
       {scanning && index && !slots && !selection && (
         <Scanner
-          signal={session.signal}
+          session={session}
+          onExpire={onExpire}
           books={index.books}
           pending={pending}
           setPending={setPending}

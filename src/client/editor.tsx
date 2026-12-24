@@ -81,7 +81,9 @@ export function BookEditor({
   const canPublish = current && canPublishBook(current);
   const scan = selection.mode === "edit" ? undefined : selection.scan;
   const initial: BookInput =
-    selection.mode === "copy" ? copyBook(selection.book) : (current ?? { title: "" });
+    selection.mode === "copy"
+      ? copyBook(selection.book)
+      : (current ?? { title: "", media_type: scan?.medium, ...scan?.draft });
   if (scan) initial.identifier_value = scan.value;
   const [media, setMedia] = useState<Media>(initial.media_type ?? "book");
   const [collectionStatus, setCollectionStatus] = useState(
@@ -451,9 +453,17 @@ export function BookEditor({
             </div>
           )}
           {readOnly && <p>转为私密后，访客将无法再次查看该藏品。</p>}
-          {scan && <p>扫码 · {scan.value}，请核对媒介和版本后保存。</p>}
-          {scan?.kind.startsWith("ISBN") && isBook && (
+          {scan && (
+            <p>
+              扫码 · {scan.value}
+              {selection.mode === "new" && scan.draft ? ` · ${scan.source}` : ""}
+              ，请核对媒介和版本后保存。
+            </p>
+          )}
+          {scan && ((isBook && scan.kind.startsWith("ISBN")) || media === "vinyl") && (
             <Lookup
+              key={media + scan.key}
+              media={isBook ? "book" : "vinyl"}
               isbn={scan.key}
               session={session}
               onExpire={onExpire}

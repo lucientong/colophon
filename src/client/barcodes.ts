@@ -1,8 +1,16 @@
-import { type Book, parseIdentifier } from "../shared/books.ts";
+import { type Book, type BookInput, parseIdentifier } from "../shared/books.ts";
 
+import type { LookupCandidate } from "../shared/lookup.ts";
 export type Barcode = { value: string; key: string; kind: string };
 
-export type PendingScan = Barcode & { scanId: string };
+export type PendingScan = Barcode & {
+  scanId: string;
+  draft?: BookInput;
+  source?: string;
+  note?: string;
+  choices?: LookupCandidate[];
+  medium?: "book" | "vinyl";
+};
 
 export function scanId(): string {
   if (crypto.randomUUID) return crypto.randomUUID();
