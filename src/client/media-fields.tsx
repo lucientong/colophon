@@ -3,13 +3,13 @@ import {
   kitTechniques,
   type Media,
   type Metadata,
-  progress,
   type TextKey,
   textFields,
   type Variant,
 } from "../shared/media.ts";
 
 import { kitProgressInput } from "./books.ts";
+import { VariantAlbum } from "./variant-album.tsx";
 
 export function readMetadata(media: Media, fields: FormData, rows: Variant[]) {
   const data: Metadata = {};
@@ -34,9 +34,6 @@ export function MediaFields({
   rows: Variant[];
   update: (rows: Variant[]) => void;
 }) {
-  function edit(id: string, patch: Partial<Variant>) {
-    update(rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
-  }
   return (
     <>
       {Object.keys(textFields[media]).length > 0 && (
@@ -99,64 +96,7 @@ export function MediaFields({
           {!owned && <p>入库后可登记进度与工艺。保存为在途或心愿单会清除这两项记录。</p>}
         </div>
       )}
-      {media === "gacha" && (
-        <section className="variants">
-          <strong>款式清单</strong>
-          <p aria-live="polite">{progress(rows)}</p>
-          {rows.map(({ id, name, secret, qty }, index) => (
-            <div key={id} className="variant" data-secret={secret}>
-              <input
-                type="checkbox"
-                aria-label={`已收 ${name || index + 1}`}
-                checked={qty > 0}
-                onChange={(e) => edit(id, { qty: e.target.checked ? 1 : 0 })}
-              />
-              <input
-                aria-label={`款式 ${index + 1}`}
-                placeholder="款式名"
-                required
-                maxLength={120}
-                value={name}
-                onChange={(e) => edit(id, { name: e.target.value })}
-              />
-              <label className="media-check">
-                <input
-                  type="checkbox"
-                  checked={secret}
-                  onChange={(e) => edit(id, { secret: e.target.checked })}
-                />
-                隐藏
-              </label>
-              <input
-                type="number"
-                aria-label={`${name || index + 1} 数量`}
-                inputMode="numeric"
-                required
-                min={0}
-                max={999999}
-                value={Number.isNaN(qty) ? "" : qty}
-                onChange={(e) => edit(id, { qty: e.target.valueAsNumber })}
-              />
-              <button
-                type="button"
-                aria-label={`移除 ${name || index + 1}`}
-                onClick={() => update(rows.filter((row) => row.id !== id))}
-              >
-                ×
-              </button>
-            </div>
-          ))}
-          <button
-            type="button"
-            disabled={rows.length >= 200}
-            onClick={() =>
-              update([...rows, { id: crypto.randomUUID(), name: "", qty: 0, secret: false }])
-            }
-          >
-            ＋ 添加款式
-          </button>
-        </section>
-      )}
+      {media === "gacha" && <VariantAlbum rows={rows} update={update} />}
     </>
   );
 }

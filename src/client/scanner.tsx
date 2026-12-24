@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Book } from "../shared/books.ts";
-import { mediaNames } from "../shared/media.ts";
+import { type Media, mediaNames, progress } from "../shared/media.ts";
 import { barcode, indexBarcodes, type PendingScan, scanId } from "./barcodes.ts";
 import { copyStatus, type Session } from "./books.ts";
 import { Camera } from "./camera.tsx";
 import type { Selection } from "./editor.tsx";
-import { scanDrafts } from "./scan-drafts.ts";
-import { providers, suggestion, useScanLookup } from "./scan-lookup.ts";
+import { networks } from "./lookup.tsx";
+import { readReferencePreference } from "./preferences.ts";
+import { type Library, ScanCatalog } from "./scan-catalog.tsx";
+import { referenceIndex, scanDrafts } from "./scan-drafts.ts";
+import { type Mode, medium, suggestion, useScanLookup } from "./scan-lookup.ts";
 import { ScanPhoto } from "./scan-photo.tsx";
 
 type Props = {
+  library?: Library;
+  setLibrary: (library?: Library) => void;
   books: Book[];
   session: Session;
   onExpire: () => void;
@@ -20,6 +25,8 @@ type Props = {
 
 export function Scanner({
   books,
+  library,
+  setLibrary,
   session,
   onExpire,
   pending: queue,
@@ -33,7 +40,29 @@ export function Scanner({
   const field = useRef<HTMLInputElement>(null);
   const [seen] = useState(() => new Set(queue.map((item) => item.key)));
   const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(() => !library && readReferencePreference());
   const [camera, setCamera] = useState(false);
+  const references = useMemo(() => referenceIndex(library?.rows ?? []), [library]);
+  const [product, setProduct] = useState<Media>("gacha");
+  function activate(next?: Library) {
+    change("");
+    setLibrary(next);
+    field.current?.focus();
+    if (!next) return setMessage("已停用私有资料库，现有草稿保留。");
+    const index = referenceIndex(next.rows);
+    setQueue((items) =>
+      items.map((item) => {
+        const draft = index.get(item.key);
+        if (!draft || item.draft || item.choices || matches.has(item.key)) return item;
+        return { ...item, draft, source: "私有资料库", note: undefined };
+      }),
+    );
+    setMessage(
+      next.rows.length
+        ? "私有资料库已启用，已保留现有草稿。"
+        : "资料库为空，选择「添加资料」载入 JSON。",
+    );
+  }
   const matches = useMemo(() => indexBarcodes(books), [books]);
   useEffect(() => {
     const modal = dialog.current;
@@ -57,20 +86,27 @@ export function Scanner({
         setMessage(`${code.value} 已在队列，已忽略重复扫码。`);
       } else {
         seen.add(code.key);
-        const eligible = mode === "book" ? code.kind.startsWith("ISBN") : code.value.length >= 12;
+        const eligible =
+          mode && medium(mode) === "book" ? code.kind.startsWith("ISBN") : code.value.length >= 12;
         const entry: PendingScan = { ...code, scanId: scanId() };
-        if (mode && eligible && !matches.has(code.key)) {
-          entry.medium = mode;
+        const ref = references.get(code.key);
+        if (ref && !matches.has(code.key)) {
+          entry.draft = ref;
+          entry.source = "私有资料库";
+        } else if (mode && eligible && !matches.has(code.key)) {
+          entry.medium = mode === "product" ? product : medium(mode);
           enqueue(entry);
         }
+        if (mode && !eligible && !ref && !matches.has(code.key))
+          entry.note = "此号码不适用当前查询方式，请核对媒介。";
         setQueue((items) => [entry, ...items]);
         setMessage(
-          `已加入 ${code.value} · ${matches.has(code.key) ? "馆内已有" : "未找到同码藏品"}`,
+          `已加入 ${code.value} · ${matches.has(code.key) ? "馆内已有" : entry.draft ? "已匹配私有资料库" : "未找到同码藏品"}`,
         );
       }
       return true;
     },
-    [matches, setQueue, seen, mode, enqueue],
+    [matches, setQueue, seen, mode, enqueue, references, product],
   );
 
   async function loadDrafts(file: File) {
@@ -123,23 +159,45 @@ export function Scanner({
           <label>
             扫码后
             <select
+              disabled={loading}
               value={mode}
               onChange={(e) => {
                 const v = e.currentTarget.value;
-                change(v === "book" || v === "vinyl" ? v : "");
+                change(Object.hasOwn(networks, v) ? (v as Mode) : "");
                 setMessage("");
                 field.current?.focus();
               }}
             >
               <option value="">仅查馆内</option>
+              <option value="books">多源查书</option>
+              <option value="records">多源查黑胶</option>
+              <option value="product">查商品 · UPCitemdb</option>
               <option value="book">查书 · Open Library</option>
               <option value="vinyl">查黑胶 · MusicBrainz</option>
             </select>
           </label>
+          {mode === "product" && (
+            <label>
+              商品类别
+              <select
+                value={product}
+                onChange={(e) => {
+                  setProduct(e.target.value as Media);
+                  field.current?.focus();
+                }}
+              >
+                {(["gacha", "model_kit", "game", "figure", "other"] as const).map((k) => (
+                  <option value={k} key={k}>
+                    {mediaNames[k]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <p>
             {mode
-              ? `本轮新扫且馆内没有的${mode === "book" ? " ISBN" : "商品条码"}会发送至 ${providers[mode]}。仅发送号码，离开扫码页停止查询。`
-              : "默认仅在本机查重。选择查书或查黑胶后，新扫条码会发给对应资料库。"}
+              ? `本轮新扫且未匹配的${medium(mode) === "book" ? " ISBN" : "商品条码"}会发送至 ${networks[mode].join("、")}。仅发送号码，离开扫码页停止查询。`
+              : "默认不外发条码。选择联网来源后，仅查询本轮新扫号码。"}
           </p>
         </div>
         <form
@@ -197,6 +255,15 @@ export function Scanner({
           </button>
           <span>本机 JSON · 逐件确认后保存</span>
         </div>
+        <div hidden={camera}>
+          <ScanCatalog
+            setLoading={setLoading}
+            library={library}
+            session={session}
+            onExpire={onExpire}
+            update={activate}
+          />
+        </div>
         <p role="status">{message}</p>
         <p className="scan-warning">切到后台、刷新或退出会清空待核对队列。</p>
         <h3>待核对 · {queue.length}</h3>
@@ -234,6 +301,9 @@ export function Scanner({
                         draft.creator,
                         draft.edition_note,
                         code.source,
+                        draft.metadata?.variants?.length
+                          ? `${draft.metadata.variants.length} 款`
+                          : null,
                       ]
                         .filter(Boolean)
                         .join(" · ")}
@@ -242,7 +312,7 @@ export function Scanner({
                 )}
                 {code.choices && (
                   <div className="scan-choices">
-                    <p>找到多个同码版本，请选择</p>
+                    <p>请核对来源与版本后选择</p>
                     {code.choices.map((choice, i) => (
                       <button
                         type="button"
@@ -250,7 +320,11 @@ export function Scanner({
                         onClick={() =>
                           leave({
                             mode: "new",
-                            scan: { ...code, draft: suggestion("vinyl", choice) },
+                            scan: {
+                              ...code,
+                              draft: suggestion(code.medium ?? "other", choice),
+                              source: choice.source ?? code.source,
+                            },
                           })
                         }
                       >
@@ -261,6 +335,7 @@ export function Scanner({
                           choice.region,
                           choice.release_year,
                           choice.edition_note,
+                          choice.source,
                         ]
                           .filter(Boolean)
                           .join(" · ")}
@@ -274,18 +349,40 @@ export function Scanner({
                       {book.title} · {mediaNames[book.media_type]} · {copyStatus(book)} #
                       {book.id.slice(-6)}
                     </p>
-                    <div className="scan-line">
-                      <button type="button" onClick={() => leave({ mode: "edit", book })}>
-                        查看已有
-                      </button>
-                      <button
-                        type="button"
-                        className="primary"
-                        onClick={() => leave({ mode: "copy", book, scan: code })}
-                      >
-                        再收一件
-                      </button>
-                    </div>
+                    {book.media_type === "gacha" ? (
+                      <>
+                        <p>{progress(book.metadata?.variants ?? [])}</p>
+                        <button
+                          type="button"
+                          className="primary"
+                          onClick={() =>
+                            leave({
+                              mode: "edit",
+                              book,
+                              seriesScan: {
+                                ...code,
+                                draft: code.draft ?? references.get(code.key),
+                              },
+                            })
+                          }
+                        >
+                          {book.visibility === "public" ? "查看系列图鉴" : "更新已收款式"}
+                        </button>
+                      </>
+                    ) : (
+                      <div className="scan-line">
+                        <button type="button" onClick={() => leave({ mode: "edit", book })}>
+                          查看已有
+                        </button>
+                        <button
+                          type="button"
+                          className="primary"
+                          onClick={() => leave({ mode: "copy", book, scan: code })}
+                        >
+                          再收一件
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
                 {!copies.length && (
@@ -302,7 +399,7 @@ export function Scanner({
                     <button
                       type="button"
                       className="primary"
-                      disabled={pending}
+                      disabled={pending || loading}
                       onClick={() => leave({ mode: "new", scan: code })}
                     >
                       核对登记

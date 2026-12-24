@@ -121,3 +121,29 @@
   color: var(--accent);
   border-top: 1px solid var(--rule);
 }
+.scan-catalog {
+  border-block: 1px solid var(--rule);
+  font-size: 14px;
+}
+.scan-catalog summary {
+  color: var(--soft);
+  padding-bottom: 0.5rem;
+  cursor: pointer;
+}
+.scan-catalog .scan-line {
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  justify-content: space-between;
+}
+.scanner .scan-catalog button {
+  font-size: 14px;
+}
+.scan-catalog .scan-line span {
+  font-size: 13px;
+}
+.scan-catalog [role="alert"] {
+  color: var(--accent);
+}
+.scan-lookup .media-check {
+  font-size: 14px;
+}

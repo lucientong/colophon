@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
+import { knownArtists } from "../src/client/artists.ts";
+import { publicBookFields } from "../src/client/books.ts";
 import { app } from "../src/server/app.ts";
 import { books } from "../src/server/books.ts";
 import { type Book, normalizeIdentifier, parseIdentifier } from "../src/shared/books.ts";
+import { createBookSearch } from "../src/shared/search.ts";
 
 let db: DatabaseSync;
 beforeEach(() => {
@@ -783,4 +786,54 @@ test("failed dependent write rolls back the key and is never reported as a repla
   assert.equal(db.prepare("SELECT count(*) n FROM tags").get()?.n, 0);
   db.exec("DROP TRIGGER fail_signature");
   assert.equal((await confirmScan(key)).status, 201);
+});
+
+test("artist identifiers, credits and aliases are validated, editable vinyl metadata", async () => {
+  const metadata = {
+    artist_id: "discogs:42",
+    artist_credit: "Night-Jar",
+    artist_aliases: "夜船，墨夜",
+    discogs_id: "87",
+  };
+  const record = await add({ media_type: "vinyl", creator: "夜舟", metadata });
+  assert.deepEqual(record.metadata, metadata);
+  const index = await request("GET", "/index");
+  assert.deepEqual((await index.json()).items[0].metadata, metadata);
+  assert.deepEqual(knownArtists([record]), [
+    { name: "夜舟", id: "discogs:42", credit: "Night-Jar", aliases: "夜船，墨夜" },
+  ]);
+  assert.deepEqual(knownArtists([record], record.id), []);
+  assert.deepEqual(publicBookFields(record).metadata, {});
+  const search = createBookSearch([record]);
+  for (const text of [
+    "夜舟",
+    "夜船",
+    "墨夜",
+    "NIGHT‑JAR",
+    "nightjar",
+    "Night Jar",
+    metadata.artist_id,
+  ])
+    assert.deepEqual(search(text), [record]);
+  for (const invalid of [
+    { artist_id: "42" },
+    { artist_id: "musicbrainz:42" },
+    { artist_id: "wikidata:Q0" },
+    { artist_id: "discogs:42\n" },
+    { artist_credit: "z".repeat(301) },
+    { artist_aliases: "\0" },
+  ])
+    await request("PATCH", `/items/${record.id}`, { revision: 1, metadata: invalid }, 400);
+  await request("POST", "/items", { title: "短笛", metadata }, 400);
+  for (const [i, artist_id] of [
+    "wikidata:Q42",
+    "musicbrainz:12345678-9abc-4000-8000-123456789abc",
+    "",
+  ].entries()) {
+    const r = await request("PATCH", `/items/${record.id}`, {
+      revision: i + 1,
+      metadata: { artist_id },
+    });
+    assert.deepEqual((await r.json()).item.metadata, { ...metadata, artist_id });
+  }
 });

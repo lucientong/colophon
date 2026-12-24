@@ -6,6 +6,11 @@ function fold(text: string) {
   return text.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, "");
 }
 
+// Credit searches allow full-width characters, dash variants and joined spellings.
+export function artistKey(value: string) {
+  return fold(value).replace(/[\p{Pd}−]/gu, "");
+}
+
 // Only numeric barcodes can drop separators. Never fuzzy-match an identifier.
 function code(text: string) {
   const normalized = normalizeIdentifier(text);
@@ -28,7 +33,17 @@ function indexBook(book: Book) {
     .filter(Boolean);
   const creator = fold(book.creator ?? "");
   const signers = book.signer_names.length ? book.signer_names : [book.signer_name ?? ""];
-  const people = [creator, ...signers.map(fold)].filter(Boolean);
+  const artists =
+    book.media_type === "vinyl"
+      ? [
+          creator,
+          book.metadata?.artist_credit ?? "",
+          ...(book.metadata?.artist_aliases ?? "").split(/[,，]/),
+        ]
+          .map(artistKey)
+          .filter(Boolean)
+      : [];
+  const people = [creator, ...artists, ...signers.map(fold)].filter(Boolean);
   const publisher = fold(book.publisher_or_label ?? "");
   const fields = [
     ...titles,
@@ -53,7 +68,17 @@ function indexBook(book: Book) {
     ].map((value) => fold(value ?? "")),
   ];
   const subject = book.media_type === "model_kit" ? fold(book.metadata?.subject ?? "") : "";
-  return { book, code: bookCode(book), titles, creator, people, publisher, fields, subject };
+  return {
+    book,
+    code: bookCode(book),
+    titles,
+    creator,
+    artists,
+    people,
+    publisher,
+    fields,
+    subject,
+  };
 }
 
 // Build once per authorized snapshot. The caller discards the closure on logout.
@@ -87,6 +112,7 @@ export function createBookSearch(books: Book[]) {
     }
 
     const terms = query.trim().split(/\s+/).map(fold).filter(Boolean);
+    const artist = artistKey(query);
     const numeric = /^\d+X?$/.test(key);
     if (numeric && key.length >= 10)
       return rows
@@ -109,8 +135,9 @@ export function createBookSearch(books: Book[]) {
       else if (
         numeric
           ? row.code.includes(key) || row.fields.some((field) => field.includes(text))
-          : terms.length > 0 &&
-            terms.every((term) => row.fields.some((field) => field.includes(term)))
+          : (!!artist && row.artists.includes(artist)) ||
+            (terms.length > 0 &&
+              terms.every((term) => row.fields.some((field) => field.includes(term))))
       )
         other.push(row.book);
     }

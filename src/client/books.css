@@ -685,29 +685,6 @@ main:has(.bookshelf) {
   margin: 0.4rem 0;
   font-weight: 600;
 }
-.variant {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto minmax(3.25rem, 20%) 28px;
-  align-items: center;
-  gap: 0.4rem;
-  margin-top: 0.4rem;
-}
-.variant input:not([type="checkbox"]) {
-  padding: 0.35rem;
-}
-.book-editor .variant button {
-  padding: 0;
-  font-size: 20px;
-}
-.variant[data-secret="true"] label {
-  color: var(--accent);
-  font-weight: bold;
-}
-@media (max-width: 420px) {
-  .variant {
-    gap: 0.28rem;
-  }
-}
 @media (max-width: 480px) {
   .media-filters {
     grid-template-columns: 1fr 1fr;
@@ -786,4 +763,31 @@ main:has(.bookshelf) {
 }
 .media-filters .kit-filters span {
   padding-inline-start: 0.75rem;
+}
+
+.artist-fields {
+  font-size: 14px;
+  color: var(--soft);
+}
+.artist-fields summary,
+.book-editor .artist-fields button {
+  cursor: pointer;
+  color: var(--accent);
+  min-height: 44px;
+  line-height: 1.6;
+  padding-block: 0.6rem;
+  box-sizing: border-box;
+}
+.book-editor .artist-fields button {
+  display: grid;
+  text-align: left;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.artist-fields small {
+  color: var(--soft);
+}
+.book-editor .artist-fields label {
+  color: var(--ink);
+  margin-bottom: 0.65rem;
 }

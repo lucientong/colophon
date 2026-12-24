@@ -1,0 +1,77 @@
+.variant-toolbar,
+.variant-count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.variant-toolbar button,
+.variant-paste button,
+.variant-card b {
+  color: var(--accent);
+}
+.variant-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 126px), 1fr));
+  gap: 0.45rem;
+}
+.variant-card {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  color: var(--soft);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.variant-card[data-owned="true"] {
+  border-color: var(--accent);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+.book-editor .variant-card label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.25rem 0.6rem;
+  min-height: 44px;
+  cursor: pointer;
+  line-height: 1.4;
+}
+.variant-card b {
+  margin-right: 0.35rem;
+  font-size: 12px;
+}
+.variant-count {
+  border-top: 1px solid var(--rule);
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+.book-editor .variant-count button {
+  font-size: 18px;
+  width: 44px;
+  flex: none;
+  padding: 0;
+}
+.variant-edit {
+  border-top: 1px solid var(--rule);
+  padding: 0.5rem 0;
+  display: grid;
+  grid-template-columns: minmax(4.5rem, 1fr) minmax(6.5rem, 2fr) 44px;
+  gap: 0.4rem;
+}
+.variant-edit > input {
+  grid-column: span 2;
+}
+.variant-edit label:last-child {
+  grid-column: span 2;
+  white-space: nowrap;
+}
+.variant-paste {
+  border-top: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+.variant-paste summary {
+  line-height: 44px;
+  cursor: pointer;
+  font-size: 14px;
+}

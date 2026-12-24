@@ -1,15 +1,16 @@
-import { type Book, type BookInput, parseIdentifier } from "../shared/books.ts";
-
+import { type Barcode, barcode } from "../shared/barcode.ts";
+import type { Book, BookInput } from "../shared/books.ts";
 import type { LookupCandidate } from "../shared/lookup.ts";
-export type Barcode = { value: string; key: string; kind: string };
+import type { Media } from "../shared/media.ts";
 
+export { type Barcode, barcode };
 export type PendingScan = Barcode & {
   scanId: string;
   draft?: BookInput;
   source?: string;
   note?: string;
   choices?: LookupCandidate[];
-  medium?: "book" | "vinyl";
+  medium?: Media;
 };
 
 export function scanId(): string {
@@ -22,24 +23,6 @@ export function scanId(): string {
     bytes,
     (byte, i) => ([4, 6, 8, 10].includes(i) ? "-" : "") + byte.toString(16).padStart(2, "0"),
   ).join("");
-}
-
-export function barcode(raw?: string | null): Barcode | undefined {
-  if (!raw) return;
-  const value = raw
-    .normalize("NFKC")
-    .toUpperCase()
-    .replace(/[\s\u2010-\u2015-]/g, "");
-  if (/^0+$/.test(value)) return;
-  // Left-pad GTINs so the existing EAN-13 checksum also covers UPC-A and EAN-8.
-  const padded = /^(\d{8}|\d{12})$/.test(value) ? value.padStart(13, "0") : value;
-  const { normalized, type } = parseIdentifier(padded);
-  if (!type) return;
-  let kind = type;
-  if (value.length === 8) kind = "EAN-8";
-  else if (value.length === 12) kind = "UPC-A";
-  else if (type === "EAN") kind = /^(45|49)/.test(value) ? "JAN" : "EAN-13";
-  return { value, key: normalized, kind };
 }
 
 export function indexBarcodes(books: Book[]) {

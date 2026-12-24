@@ -39,7 +39,7 @@ export type Media = keyof typeof mediaNames;
 export const textFields = {
   book: {},
   other: {},
-  vinyl: { rpm: "转速 (RPM)", size: "尺寸", color: "盘色", discogs_id: "Discogs ID" },
+  vinyl: { rpm: "转速 (RPM)", size: "尺寸", color: "盘色", discogs_id: "Discogs 发行 ID" },
   game: { platform: "平台", format: "载体", condition: "品相", igdb_id: "IGDB ID" },
   figure: {
     ip: "IP",
@@ -64,6 +64,10 @@ type Fields<T> = T extends unknown ? keyof T : never;
 export type TextKey = Fields<(typeof textFields)[Media]>;
 export type Metadata = Partial<Record<TextKey, string>> & {
   has_obi?: boolean;
+  // Owner-only artist information. discogs_id identifies a release, not the artist.
+  artist_id?: string;
+  artist_credit?: string;
+  artist_aliases?: string;
   variants?: Variant[];
   build_status?: KitStatus | null;
   techniques?: KitTechnique[];
@@ -112,6 +116,12 @@ function validVariants(rows: unknown): rows is Variant[] {
   return true;
 }
 
+export function validArtistId(value: string) {
+  return /^(?:discogs:[1-9]\d{0,14}|wikidata:Q[1-9]\d{0,14}|musicbrainz:[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/.test(
+    value,
+  );
+}
+
 // Reject unexpected writes. Read imported archives through the same allowlist.
 export function metadataFor(media: Media, value: unknown, reading = false): Metadata | undefined {
   if (!record(value)) return;
@@ -125,6 +135,19 @@ export function metadataFor(media: Media, value: unknown, reading = false): Meta
     )
       output[key as TextKey] = v.trim();
     else if (media === "vinyl" && key === "has_obi" && typeof v === "boolean") output.has_obi = v;
+    else if (
+      media === "vinyl" &&
+      key === "artist_id" &&
+      typeof v === "string" &&
+      (!v || validArtistId(v))
+    )
+      output.artist_id = v;
+    else if (
+      media === "vinyl" &&
+      (key === "artist_credit" || key === "artist_aliases") &&
+      (v === "" || validText(v, key === "artist_credit" ? 300 : 500))
+    )
+      output[key] = v.trim();
     else if (media === "gacha" && key === "variants" && validVariants(v)) output.variants = v;
     else if (
       media === "model_kit" &&
