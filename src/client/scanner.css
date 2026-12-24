@@ -77,3 +77,47 @@
     margin-right: 0;
   }
 }
+.book-editor .scan-mode label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  font-weight: 600;
+  margin-bottom: 0.45rem;
+}
+.book-editor .scan-mode select {
+  min-width: 0;
+  width: 100%;
+  font-weight: 400;
+}
+.scan-line[hidden] {
+  display: none;
+}
+.scan-file {
+  border-top: 1px solid var(--rule);
+}
+.scan-file span {
+  margin-left: auto;
+  font-size: 13px;
+}
+.scanner .scan-warning {
+  font-size: 13px;
+  margin-top: 0.25rem;
+}
+.scanner p[role="status"]:not(:empty) {
+  color: var(--accent);
+  margin-top: 0.45rem;
+}
+.scanner li {
+  overflow-wrap: anywhere;
+}
+.scan-found b {
+  font: 600 18px / 1.5 var(--serif);
+}
+.scanner .scan-choices button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  color: var(--accent);
+  border-top: 1px solid var(--rule);
+}
