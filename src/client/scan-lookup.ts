@@ -33,6 +33,8 @@ export function suggestion(media: Media, candidate: LookupCandidate) {
 function patchFor(entry: PendingScan, result: LookupResult): Partial<PendingScan> {
   const lookup = mergeRetry(entry.lookup, result);
   const { rows, draft } = reviewLookup(entry.medium ?? "other", lookup);
+  // A matched product title provides no evidence of its category.
+  if (!entry.medium) delete draft.media_type;
   const failed = failedSources(lookup);
   const note = [
     lookupNote(lookup),
@@ -46,9 +48,9 @@ function patchFor(entry: PendingScan, result: LookupResult): Partial<PendingScan
 export function useScanLookup(
   session: Session,
   onExpire: () => void,
+  setMode: (mode: Mode | "") => void,
   setQueue: React.Dispatch<React.SetStateAction<PendingScan[]>>,
 ) {
-  const [mode, setMode] = useState<Mode | "">("");
   const [jobs, setJobs] = useState<PendingScan[]>([]);
   const running = useRef(new Map<string, AbortController>());
   const nextStart = useRef(0);
@@ -100,7 +102,6 @@ export function useScanLookup(
   }, [jobs, session, onExpire, setQueue]);
 
   return {
-    mode,
     jobs,
     change: (value: Mode | "") => {
       stop();

@@ -48,6 +48,8 @@ async function openLibrary(t, width, collection = items, { motion = "reduce", de
             json: { item: { ...item, signatures: [], images: [] } },
           });
       }
+      if (pathname === "/api/public/images/sample-cutout")
+        return route.fulfill({ path: "src/client/lamp.webp" });
       if (pathname === "/api/public/images/sample-cover")
         return route.fulfill({ path: "src/client/wood.webp" });
       if (pathname === "/") return route.fulfill({ path: "dist/index.html" });
@@ -385,5 +387,92 @@ test("closing a pending public detail ignores a late response without reopening 
   pending.resolve();
   await page.keyboard.press("Escape");
   await page.locator("dialog[open]").waitFor({ state: "hidden" });
+  assert.deepEqual(errors, []);
+});
+
+test("photo shells respect artwork proportions, transparency and explicit kit choices", async (t) => {
+  const collection = [
+    ...displaySamples.map((sample) => ({ ...sample, cover_id: "sample-cover" })),
+    { ...displaySamples[4], id: "cutout", cover_id: "sample-cutout" },
+    { ...displaySamples[5], id: "completed", cover_id: "sample-cutout" },
+    {
+      ...displaySamples[5],
+      id: "forced-case",
+      cover_id: "sample-cover",
+      metadata: { display_style: "case" },
+    },
+    {
+      ...displaySamples[5],
+      id: "forced-box",
+      cover_id: "sample-cutout",
+      metadata: { display_style: "box" },
+    },
+  ];
+  const { page, errors } = await openLibrary(t, 390, collection);
+  const slot = (i) => page.locator(`.study-shelves [data-index="${i}"]`);
+  const show = async (i, selector) => {
+    await slot(i).scrollIntoViewIfNeeded();
+    await slot(i).locator(selector).waitFor();
+    assert.equal(await slot(i).locator(".study-object-label").innerText(), collection[i].title);
+  };
+  await show(3, '[data-platform="switch"] img');
+  assert.equal(await slot(3).locator(".case-band").count(), 0);
+  await show(4, ".figure-plate");
+  assert.equal(await slot(4).locator(".figure-plinth").count(), 0);
+  await show(5, '.kit-case[data-style="box"]');
+  const ratio = await slot(5)
+    .locator(".kit-glass img")
+    .evaluate((img) =>
+      Math.abs(img.offsetHeight - (img.offsetWidth * img.naturalHeight) / img.naturalWidth),
+    );
+  assert.ok(ratio < 2, `box face deviates from photo by ${ratio}px`);
+  await slot(5).locator("button").click();
+  const box = page.locator('dialog .kit-case[data-style="box"]');
+  await box.waitFor();
+  assert.ok(
+    await box.evaluate((node) => {
+      const stage = node.parentElement.getBoundingClientRect();
+      const face = node.getBoundingClientRect();
+      return (
+        face.top >= stage.top &&
+        face.bottom <= stage.bottom &&
+        face.bottom > stage.top + stage.height * 0.6
+      );
+    }),
+  );
+  await page.getByRole("button", { name: "查看封面" }).click();
+  const zoom = page.getByRole("img", { name: "高清照片" });
+  await zoom.waitFor();
+  assert.deepEqual(
+    await zoom.evaluate((img) => [getComputedStyle(img).objectFit, getComputedStyle(img).filter]),
+    ["contain", "none"],
+  );
+  await page.keyboard.press("Escape");
+  await page.locator('dialog[open] .kit-case[data-style="box"]').waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("dialog[open]").waitFor({ state: "hidden" });
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await show(8, ".object-photo + .figure-plinth");
+  await show(9, '.kit-case[data-style="case"][data-cutout="true"]');
+  await show(10, '.kit-case[data-style="case"][data-cutout="false"]');
+  await show(11, '.kit-case[data-style="box"][data-cutout="true"]');
+  assert.deepEqual(errors, []);
+});
+
+test("detail borrows a mounted thumbnail only until full photo access is withdrawn", async (t) => {
+  const collection = displaySamples.map((book) => ({ ...book, cover_id: "sample-cover" }));
+  const { page, errors } = await openLibrary(t, 390, collection);
+  const slot = page.locator('.study-shelves [data-index="3"]');
+  await slot.scrollIntoViewIfNeeded();
+  const thumb = await slot.locator("img.object-photo").getAttribute("src");
+  const full = `${origin}/api/public/images/sample-cover?size=full`;
+  const pending = Promise.withResolvers();
+  await page.route(full, (route) => pending.resolve(route));
+  await slot.locator("button").click();
+  const request = await pending.promise;
+  assert.equal(await page.locator("dialog[open] img.object-photo").getAttribute("src"), thumb);
+  await request.fulfill({ status: 404 });
+  await page.getByText("这张照片已不再公开。").waitFor();
+  assert.equal(await page.locator("dialog[open]").count(), 0);
   assert.deepEqual(errors, []);
 });

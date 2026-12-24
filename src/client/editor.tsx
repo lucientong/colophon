@@ -298,7 +298,7 @@ export function BookEditor({
           onSaved={onSaved}
         />
       );
-    if (photos && current && !readOnly)
+    if (photos && current)
       return (
         <ImageManager
           session={session}
@@ -309,6 +309,14 @@ export function BookEditor({
           setBusy={setBusy}
           onExpire={onExpire}
           onBack={() => setPhotos(false)}
+          onReviewGrants={
+            readOnly
+              ? () => {
+                  setPhotos(false);
+                  setGrants(true);
+                }
+              : undefined
+          }
           stale={stale}
           setStale={setStale}
           onRefresh={onRefresh}
@@ -441,7 +449,7 @@ export function BookEditor({
           <div className="editor-visibility">
             <p>
               {current && `#${current.id.slice(-6)}　`}
-              {readOnly ? "已公开，转为私密后可编辑。" : "私密收藏，仅馆主可见。"}
+              {readOnly ? "已公开，可补图。编辑资料需先转为私密。" : "私密收藏，仅馆主可见。"}
             </p>
             {readOnly && (
               <button
@@ -466,7 +474,7 @@ export function BookEditor({
                 转为公开
               </button>
             )}
-            {current && !readOnly && (
+            {current && (
               <button
                 type="button"
                 disabled={changed || busy || stale}

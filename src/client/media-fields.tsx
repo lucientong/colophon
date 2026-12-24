@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { Book } from "../shared/books.ts";
 import {
+  kitDisplayStyles,
   kitStatuses,
   kitTechniques,
   type Media,
@@ -19,7 +20,11 @@ export function readMetadata(media: Media, fields: FormData, rows: Variant[]) {
     data[key] = String(fields.get(key) ?? "").trim();
   if (media === "vinyl") data.has_obi = fields.has("has_obi");
   if (media === "gacha") return { ...data, ...albumInput(rows, fields) };
-  if (media === "model_kit") return { ...data, ...kitProgressInput(fields) };
+  if (media === "model_kit") {
+    const style = fields.get("display_style");
+    data.display_style = style === "box" || style === "case" ? style : null;
+    return { ...data, ...kitProgressInput(fields) };
+  }
   return data;
 }
 
@@ -97,6 +102,17 @@ export function MediaFields({
       )}
       {media === "model_kit" && (
         <div>
+          <label>
+            展示方式
+            <select name="display_style" defaultValue={initial?.display_style ?? ""}>
+              <option value="">自动（按图片判断）</option>
+              {Object.entries(kitDisplayStyles).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
           <div hidden={!owned}>
             <label>
               拼装进度

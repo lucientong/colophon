@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
 import { app } from "../src/server/app.ts";
+import { books } from "../src/server/books.ts";
 import { images } from "../src/server/images.ts";
 import type { ImageList } from "../src/shared/private-images.ts";
 
@@ -410,4 +411,94 @@ test("visitor metadata is media-specific and does not serialize the archive", as
       assert.deepEqual(detail, { item: { ...row, signatures: [] } });
     }
   }
+});
+
+test("public append is private and preserves only existing grants until explicit confirmation", async () => {
+  const cover = await add();
+  const ink = form(2);
+  ink.set("image_type", "signature");
+  assert.equal((await upload(ink)).status, 200);
+  const original = (await state()).images[1]?.id;
+  assert.ok(original);
+  db.prepare(
+    "INSERT INTO signatures(id,item_id,signer_name,story_note,image_id) VALUES ('sign','a','甲','访客可读的故事',?)",
+  ).run(original);
+  db.exec("UPDATE items SET visibility='public' WHERE id='a'");
+  const grants = (revision: number, image_ids: string[]) =>
+    books.request(
+      "/items/a/grants",
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          revision,
+          confirm_public: true,
+          image_ids,
+          signature_ids: ["sign"],
+        }),
+      },
+      env,
+    );
+  const detail = async () => (await app.request("/api/public/items/a", {}, env)).json();
+  const view = async (id: string, size: string) =>
+    (await app.request(`/api/public/images/${id}?size=${size}`, {}, env)).status;
+  assert.equal((await grants(3, [cover, original])).status, 200);
+  const before = await detail();
+  assert.equal(before.item.cover_id, cover);
+  assert.equal(before.item.signatures[0].story_note, "访客可读的故事");
+  assert.equal(before.item.signatures[0].image_id, original);
+  assert.equal((await upload(form(4))).status, 409);
+  const data = form(4);
+  data.set("image_type", "detail");
+  data.set("caption", "未公开的私人记录");
+  data.set("is_public", "1");
+  assert.equal((await upload(data)).status, 400);
+  data.delete("is_public");
+  assert.equal((await upload(data)).status, 200);
+  const list = await state();
+  const added = list.images[2]?.id;
+  assert.ok(added);
+  assert.equal(list.revision, 5);
+  assert.equal((await grants(4, [])).status, 409);
+  assert.equal((await remove(added, 5)).status, 409);
+  assert.equal((await remove(cover, 5)).status, 409);
+  assert.equal((await upload(form(5, cover))).status, 409);
+  assert.deepEqual(await detail(), before);
+  for (const size of ["thumb", "full"]) {
+    assert.equal(await view(cover, size), 200);
+    assert.equal(await view(original, size), 200);
+    assert.equal(await view(added, size), 404);
+  }
+  assert.equal((await grants(5, [cover, original, added])).status, 200);
+  assert.equal(await view(added, "full"), 200);
+  assert.doesNotMatch(JSON.stringify(await detail()), /未公开的私人记录/);
+});
+
+test("first private cover on a public item cannot reactivate stale detailed grants", async () => {
+  db.exec(`UPDATE items SET visibility='public',extra_metadata='{"color":"绿色","_colophon_vault_v1":{"item_id":"a","revision":2,"signature_ids":["sign"],"image_ids":[]}}' WHERE id='a';
+    INSERT INTO signatures(id,item_id,signer_name,story_note,is_public) VALUES ('sign','a','甲','旧记录',1)`);
+  const id = await add();
+  const res = await app.request("/api/public/items/a", {}, env);
+  const { item } = await res.json();
+  assert.equal(item.cover_id, null);
+  assert.equal(item.metadata.color, "绿色");
+  assert.deepEqual(item.signatures, [{ signer_name: "甲" }]);
+  assert.equal((await app.request(`/api/public/images/${id}?size=full`, {}, env)).status, 404);
+});
+
+test("concurrent publication changes reject the pending private append and reclaim its uploads", async () => {
+  db.exec("UPDATE items SET visibility='public' WHERE id='a'");
+  afterPut = (key) => {
+    if (key.endsWith("/thumb.webp")) db.exec("UPDATE items SET visibility='private' WHERE id='a'");
+  };
+  assert.equal((await upload()).status, 409);
+  assert.equal(files.size, 0);
+  assert.deepEqual(await state(), { revision: 1, images: [] });
+  db.exec("UPDATE items SET visibility='public' WHERE id='a'");
+  afterPut = (key) => {
+    if (key.endsWith("/thumb.webp")) db.exec("UPDATE items SET revision=revision+1 WHERE id='a'");
+  };
+  assert.equal((await upload()).status, 409);
+  assert.equal(files.size, 0);
+  assert.deepEqual(await state(), { revision: 2, images: [] });
 });

@@ -20,6 +20,7 @@ type Props = Access & {
   setBusy: (value: boolean) => void;
   onChange: (list: ImageList) => void;
   onBack: () => void;
+  onReviewGrants?: () => void;
   onRefresh: () => void;
 };
 
@@ -156,12 +157,12 @@ export function ImageManager(props: Props) {
   const { item, session, onExpire, onBack, onRefresh, onChange, busy, setBusy, revision } = props;
   const [images, setImages] = useState<PrivateImage[]>();
   const [replaced, setReplaced] = useState<Record<string, number>>({});
-  const [type, setType] = useState<ImageType>("detail");
+  const [type, setType] = useState<ImageType>("cover");
   const [caption, setCaption] = useState("");
   const [active, setActive] = useState<number>();
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
-  const { stale, setStale } = props;
+  const { stale, setStale, onReviewGrants } = props;
   const [initial] = useState(revision);
   const pending = useRef<AbortController | null>(null);
   const feedback = useRef<HTMLParagraphElement>(null);
@@ -176,7 +177,10 @@ export function ImageManager(props: Props) {
     requestImages(session, item, signal, onExpire)
       .then((response) => response.json())
       .then((data) => {
-        if (!signal.aborted) setImages(checkImages(data, initial).images);
+        if (signal.aborted) return;
+        const list = checkImages(data, initial).images;
+        setType(list.some((image) => image.image_type === "cover") ? "detail" : "cover");
+        setImages(list);
       })
       .catch(() => {
         if (!signal.aborted) {
@@ -189,7 +193,7 @@ export function ImageManager(props: Props) {
 
   async function write(files: File[], target?: PrivateImage) {
     const controller = pending.current;
-    if (!controller || !images || busy || stale) return;
+    if (!controller || !images || busy || stale || (target && onReviewGrants)) return;
     const signal = AbortSignal.any([controller.signal, session.signal]);
     if (!files.length && (!target || !window.confirm(`永久删除这张${names[target.image_type]}？`)))
       return;
@@ -229,7 +233,14 @@ export function ImageManager(props: Props) {
         setCaption("");
         if (type === "cover") setType("detail");
       }
-      setStatus(!files.length ? "图片已删除" : target ? "图片已替换" : `已保存 ${saved} 张图片`);
+      if (!files.length && target?.image_type === "cover") setType("cover");
+      setStatus(
+        !files.length
+          ? "图片已删除"
+          : target
+            ? "图片已替换"
+            : `已保存 ${saved} 张${onReviewGrants ? "私密" : ""}图片`,
+      );
     } catch (reason) {
       if (signal.aborted) return;
       feedback.current?.scrollIntoView({ block: "center" });
@@ -268,12 +279,15 @@ export function ImageManager(props: Props) {
       <div className="editor-nav">
         <h2 id="editor-heading">管理图片</h2>
         <button ref={back} type="button" disabled={busy} onClick={stale ? onRefresh : onBack}>
-          {stale ? "刷新收藏" : "返回编辑"}
+          {stale ? "刷新收藏" : onReviewGrants ? "返回藏品" : "返回编辑"}
         </button>
       </div>
       <div className="editor-content">
         <strong>《{props.title}》</strong>
-        <p>仅馆主可见。只上传压缩图和缩略图，原件请自行保存。亲签照片不会新增签名记录。</p>
+        {onReviewGrants && (
+          <p>新增图片仅馆主可见，已有公开内容不变。换图或删除需先将藏品转为私密。</p>
+        )}
+        <p>{!onReviewGrants && "图片仅馆主可见。"}只上传压缩图和缩略图，请自行保存原件。</p>
         <fieldset disabled={busy || stale || !images}>
           <div className="book-pair">
             <label>
@@ -296,6 +310,13 @@ export function ImageManager(props: Props) {
               />
             </label>
           </div>
+          {type === "signature" && (
+            <p>
+              {onReviewGrants
+                ? "亲签照需关联签名档案才能公开。请先转为私密，再关联档案。"
+                : "上传亲签照后，请到签名档案中关联图片。"}
+            </p>
+          )}
           {picker()}
         </fieldset>
         <p ref={feedback} role="status">
@@ -319,21 +340,37 @@ export function ImageManager(props: Props) {
                 {names[image.image_type]}
                 {image.caption && ` · ${image.caption}`}
               </p>
-              <div className="photo-controls">
-                {picker(image)}
-                <button
-                  type="button"
-                  className="danger"
-                  disabled={busy || stale}
-                  onClick={() => void write([], image)}
-                >
-                  删除
-                </button>
-              </div>
+              {!onReviewGrants && (
+                <div className="photo-controls">
+                  {picker(image)}
+                  <button
+                    type="button"
+                    className="danger"
+                    disabled={busy || stale}
+                    onClick={() => void write([], image)}
+                  >
+                    删除
+                  </button>
+                </div>
+              )}
             </div>
           ))}
         </div>
       </div>
+      {onReviewGrants && (
+        <div className="editor-bottom">
+          <div className="book-actions">
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || stale || !images}
+              onClick={onReviewGrants}
+            >
+              管理公开内容
+            </button>
+          </div>
+        </div>
+      )}
       {active !== undefined && images && (
         <Gallery access={props} start={active} images={images} close={() => setActive(undefined)} />
       )}

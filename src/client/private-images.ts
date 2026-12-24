@@ -66,19 +66,31 @@ export async function requestImages(
 }
 
 // Canvas can emit an extended WebP container with a colour profile.
-// Only the flattened, static image chunk belongs in the upload.
+// Keep just the static frame and its optional alpha plane. VP8L includes
+// alpha in the image itself. Lossy WebP requires VP8X + ALPH + VP8.
 export async function staticWebp(blob: Blob) {
   const bytes = await blob.arrayBuffer();
   const view = new DataView(bytes);
+  let header: ArrayBuffer | undefined;
+  let alpha: ArrayBuffer | undefined;
   for (let pos = 12; pos + 8 <= bytes.byteLength; ) {
     const tag = view.getUint32(pos);
     const length = view.getUint32(pos + 4, true);
     const end = pos + 8 + length + (length % 2);
     if (end > bytes.byteLength) break;
+    if (tag === 0x56503858 && length === 10) {
+      // VP8X
+      header = bytes.slice(pos, end);
+      new DataView(header).setUint32(8, 0x10000000); // Only the alpha flag.
+    }
+    if (tag === 0x414c5048) alpha = bytes.slice(pos, end); // ALPH
     if (tag === 0x56503820 || tag === 0x5650384c) {
       // VP8 or VP8L
-      view.setUint32(4, 4 + end - pos, true);
-      return new Blob([bytes.slice(0, 12), bytes.slice(pos, end)], { type: "image/webp" });
+      if (alpha && (!header || tag !== 0x56503820)) throw new Error();
+      const parts =
+        alpha && header ? [header, alpha, bytes.slice(pos, end)] : [bytes.slice(pos, end)];
+      view.setUint32(4, 4 + parts.reduce((n, part) => n + part.byteLength, 0), true);
+      return new Blob([bytes.slice(0, 12), ...parts], { type: "image/webp" });
     }
     pos = end;
   }
@@ -90,10 +102,8 @@ async function encode(bitmap: ImageBitmap, edge: number, quality: number) {
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
   canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const ctx = canvas.getContext("2d", { alpha: false });
+  const ctx = canvas.getContext("2d", { alpha: true });
   if (!ctx) throw new Error();
-  ctx.fillStyle = "#fff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   let result = await new Promise<Blob | null>((resolve) =>

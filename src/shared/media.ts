@@ -7,6 +7,8 @@ export const kitStatuses = {
   completed: "已完工",
 } as const;
 
+export const kitDisplayStyles = { box: "盒绘", case: "成品展罩" } as const;
+
 export const kitTechniques = {
   panel_lining: "渗线",
   decals: "水贴",
@@ -70,6 +72,7 @@ export type Metadata = Partial<Record<TextKey, string>> & {
   artist_aliases?: string;
   variants?: Variant[];
   partial_album?: boolean;
+  display_style?: keyof typeof kitDisplayStyles | null;
   build_status?: KitStatus | null;
   techniques?: KitTechnique[];
 };
@@ -136,6 +139,12 @@ export function metadataFor(media: Media, value: unknown, reading = false): Meta
       !v.includes("\0")
     )
       output[key as TextKey] = v.trim();
+    else if (
+      media === "model_kit" &&
+      key === "display_style" &&
+      (v === null || v === "box" || v === "case")
+    )
+      output.display_style = v;
     else if (media === "vinyl" && key === "has_obi" && typeof v === "boolean") output.has_obi = v;
     else if (
       media === "vinyl" &&
@@ -178,6 +187,7 @@ export function reusableMetadata(source: Metadata, replaceIds = false): Metadata
   delete data.box_status;
   delete data.condition;
   delete data.has_obi;
+  delete data.display_style;
   delete data.build_status;
   delete data.techniques;
   if (source.variants)

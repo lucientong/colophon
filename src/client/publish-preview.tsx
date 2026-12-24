@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Book } from "../shared/books.ts";
-import { mediaNames, textFields } from "../shared/media.ts";
+import { kitDisplayStyles, mediaNames, textFields } from "../shared/media.ts";
 import { canPublishSigner, publicBookFields, type Session } from "./books.ts";
 import { checkImages, imageUrl, requestImages } from "./private-images.ts";
 
@@ -40,6 +40,13 @@ export function PublicDetails({ book, signer = false }: { book: Book; signer?: b
           ),
       )}
       {Object.entries(metadata).map(([key, value]) => {
+        if (key === "display_style" && (value === "box" || value === "case"))
+          return (
+            <div key={key}>
+              <dt>展示方式</dt>
+              <dd>{kitDisplayStyles[value]}</dd>
+            </div>
+          );
         const name =
           key === "has_obi" ? "侧标" : (textFields[media] as Record<string, string>)[key];
         if (!name || value === "") return null;
