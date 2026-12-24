@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type Book, type BookInput, bookStatuses, bookTextLimits } from "../shared/books.ts";
+import {
+  type Book,
+  type BookInput,
+  bookStatuses,
+  bookTextLimits,
+  isFormer,
+} from "../shared/books.ts";
 import { type Media, mediaNames, validArtistId } from "../shared/media.ts";
 import { ArtistFields } from "./artist-fields.tsx";
 import { artistIdInput, initialArtist, knownArtists } from "./artists.ts";
@@ -12,11 +18,11 @@ import {
   parseTags,
   requestBooks,
   type Session,
-  statusNames,
   visibilityPatch,
 } from "./books.ts";
 import { GrantEditor } from "./grant-editor.tsx";
 import { ImageManager } from "./image-manager.tsx";
+import { LifecycleFields, readLifecycle, StatusSelect } from "./lifecycle.tsx";
 import { Lookup } from "./lookup.tsx";
 import { useCompletion } from "./lookup-fields.tsx";
 import { MediaFields, readMetadata } from "./media-fields.tsx";
@@ -183,9 +189,27 @@ export function BookEditor({
     );
   }
 
-  async function write(input?: BookInput | ReturnType<typeof visibilityPatch>) {
+  async function write(
+    input?:
+      | BookInput
+      | Pick<BookInput, "status" | "lifecycle">
+      | ReturnType<typeof visibilityPatch>,
+  ) {
     const visibility = input && "visibility" in input ? input.visibility : undefined;
-    if (busy || stale || (readOnly && visibility !== "private")) return;
+    const statusOnly = input && "status" in input && !("title" in input);
+    if (busy || stale || (readOnly && visibility !== "private" && !statusOnly)) return;
+    if (
+      current &&
+      input &&
+      "status" in input &&
+      input.status &&
+      isFormer(input.status) &&
+      !isFormer(current.status) &&
+      !window.confirm(
+        `将《${current.title}》移至「曾拥有」？将撤回全部公开内容并解绑格位，照片和档案仍会保留。`,
+      )
+    )
+      return;
     if (visibility === "public" && (!preview || changed)) return;
     if (
       !input &&
@@ -209,9 +233,12 @@ export function BookEditor({
           if (!latest.ok) throw new Error();
           const copies = indexBarcodes(indexBooks((await latest.json()).items)).get(scan.key);
           if (session.signal.aborted) return;
-          const warning = copies?.length
-            ? `已有 ${copies.length} 件同码藏品，确认再收一件`
-            : "确认登记";
+          const history = copies?.filter((book) => isFormer(book.status)).length ?? 0;
+          const warning = history
+            ? `同码记录 ${copies?.length} 件，其中曾拥有 ${history} 件，确认再收一件`
+            : copies?.length
+              ? `已有 ${copies.length} 件同码藏品，确认再收一件`
+              : "确认登记";
           if (
             !window.confirm(
               `${warning}《${input.title}》？\n${mediaNames[media]} · ${scan.value} · 私密`,
@@ -393,9 +420,16 @@ export function BookEditor({
           const fields = new FormData(event.currentTarget);
           const value = (name: string) => String(fields.get(name) ?? "").trim();
           const status = bookStatuses.find((key) => key === value("status"));
+          if (!status) return setError("请选择收藏状态。");
+          const lifecycle = readLifecycle(status, fields);
+          if (readOnly) {
+            if (changed) void write({ status, lifecycle });
+            return;
+          }
           const input: BookInput = {
             title: value("title"),
             status,
+            ...(status === "lent" || isFormer(status) ? { lifecycle } : {}),
             release_year: Number(value("release_year")) || null,
           };
           if (!input.title) return setError("请填写名称。");
@@ -422,7 +456,7 @@ export function BookEditor({
             input.tags = parseTags(value("tags"));
           if (
             media === "model_kit" &&
-            status !== "owned" &&
+            (status === "preorder" || status === "wishlist") &&
             (initial.metadata?.build_status ||
               initial.metadata?.techniques?.length ||
               value("build_status") ||
@@ -449,13 +483,15 @@ export function BookEditor({
           <div className="editor-visibility">
             <p>
               {current && `#${current.id.slice(-6)}　`}
-              {readOnly ? "已公开，可补图。编辑资料需先转为私密。" : "私密收藏，仅馆主可见。"}
+              {readOnly
+                ? "已公开，可补图或更新收藏状态。编辑其他资料需先转为私密。"
+                : "私密收藏，仅馆主可见。"}
             </p>
             {readOnly && (
               <button
                 type="button"
                 className="primary"
-                disabled={busy || stale}
+                disabled={changed || busy || stale}
                 onClick={() => setGrants(true)}
               >
                 管理公开内容
@@ -494,10 +530,20 @@ export function BookEditor({
               </button>
             )}
           </div>
-          {current && !readOnly && changed && (
+          {current && !readOnly && changed && !isFormer(collectionStatus) && (
             <p>请先保存修改，再管理格位、图片、签名档案或转为公开。</p>
           )}
-          {current && (
+          {readOnly && (
+            <fieldset disabled={busy || stale}>
+              <StatusSelect
+                status={collectionStatus}
+                current={current}
+                setStatus={setCollectionStatus}
+              />
+              <LifecycleFields key={collectionStatus} status={collectionStatus} current={current} />
+            </fieldset>
+          )}
+          {current && !isFormer(current.status) && !isFormer(collectionStatus) && (
             <div className="slot-link">
               <strong>
                 {current.shelf_slot_id
@@ -535,7 +581,7 @@ export function BookEditor({
               </div>
             </div>
           )}
-          {readOnly && <p>转为私密后，访客将无法再次查看该藏品。</p>}
+          {readOnly && !changed && <p>转为私密后，访客将无法再次查看该藏品。</p>}
           {scan && (
             <p>
               扫码 · {scan.value}
@@ -589,7 +635,7 @@ export function BookEditor({
               </select>
             </label>
             {field("title")}
-            <div className="book-pair">
+            <div className={readOnly ? undefined : "book-pair"}>
               {media === "vinyl" ? (
                 <div key="vinyl">
                   <label>
@@ -606,21 +652,17 @@ export function BookEditor({
               ) : (
                 field("creator")
               )}
-              <label>
-                收藏状态
-                <select
-                  name="status"
-                  value={collectionStatus}
-                  onChange={(event) => setCollectionStatus(event.target.value as Book["status"])}
-                >
-                  {bookStatuses.map((value) => (
-                    <option key={value} value={value}>
-                      {statusNames[value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {!readOnly && (
+                <StatusSelect
+                  status={collectionStatus}
+                  current={current}
+                  setStatus={setCollectionStatus}
+                />
+              )}
             </div>
+            {!readOnly && (
+              <LifecycleFields key={collectionStatus} status={collectionStatus} current={current} />
+            )}
             {media === "vinyl" && (
               <ArtistFields
                 artist={artist}
@@ -650,7 +692,7 @@ export function BookEditor({
               books={books}
               media={media}
               initial={initial.metadata}
-              owned={collectionStatus === "owned"}
+              owned={collectionStatus !== "preorder" && collectionStatus !== "wishlist"}
               rows={rows}
               update={(next) => {
                 setRows(next);
@@ -663,12 +705,17 @@ export function BookEditor({
                 {copies.length > 0 && (
                   <div className="kit-matches">
                     <strong>
-                      {current ? "另有" : "已有"} {copies.length} 盒同码模型
+                      {copies.some((b) => isFormer(b.status))
+                        ? "含曾拥有记录，共"
+                        : current
+                          ? "另有"
+                          : "已有"}{" "}
+                      {copies.length} 盒同码模型
                     </strong>
                     {current ? "，请核对盒号。" : "，可继续登记另一盒。"}
                     <ul>
                       {copies.map((book) => (
-                        <li key={book.id}>
+                        <li key={book.id} data-former={isFormer(book.status)}>
                           {book.title} · {copyStatus(book)} #{book.id.slice(-6)}
                         </li>
                       ))}
@@ -781,7 +828,7 @@ export function BookEditor({
                   if (canLeave()) onCopy(current);
                 }}
               >
-                复制登记
+                {isFormer(current.status) ? "再收一件" : "复制登记"}
               </button>
             )}
             {stale ? (
@@ -794,7 +841,7 @@ export function BookEditor({
               >
                 刷新收藏
               </button>
-            ) : readOnly && current ? (
+            ) : readOnly && current && !changed ? (
               <button
                 type="button"
                 className="primary"
@@ -805,7 +852,7 @@ export function BookEditor({
               </button>
             ) : (
               <button type="submit" disabled={busy} className="primary">
-                {busy ? "提交中…" : current ? "保存修改" : "保存藏品"}
+                {busy ? "提交中…" : readOnly ? "保存状态" : current ? "保存修改" : "保存藏品"}
               </button>
             )}
           </div>

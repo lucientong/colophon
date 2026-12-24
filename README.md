@@ -52,7 +52,7 @@ done
 两个文件都用 UTF-8 JSON。记录文件是非空对象数组，每行代表一件实物。按导出格式复制映射文件并修改以下内容。
 
 - `source` 是同一数据源共用的稳定名称。`fields` 从目标字段映射到记录中的顶层列名。必填 `old_id`、`title`、`media_type`。`media` 可将旧类别翻译成 `book`、`vinyl`、`game`、`figure`、`model_kit`、`gacha` 或 `other`。
-- 可选文本字段包括 `original_title`、`creator`、`publisher_or_label`、`region`、`language`、`identifier_value`、`edition_note`、`shelf_location`、`notes`。条码用字符串保留前导零。`release_year` 为 1 至 9999 的整数，`status` 为 `owned`（默认）、`preorder` 或 `wishlist`。`metadata` 为对应类别的[属性对象](src/shared/media.ts)，拼装进度和工艺只用于已入库模型。
+- 可选文本字段包括 `original_title`、`creator`、`publisher_or_label`、`region`、`language`、`identifier_value`、`edition_note`、`shelf_location`、`notes`。条码用字符串保留前导零。`release_year` 为 1 至 9999 的整数。导入演练的 `status` 仅接受 `owned`（默认）、`preorder` 或 `wishlist`，借出、转售和赠出需在[馆主端](docs/access.md#借出与曾拥有)登记。`metadata` 为对应类别的[属性对象](src/shared/media.ts)，拼装进度和工艺只用于已入库模型。
 - `images` 是相对于记录文件所在目录的路径数组。仅检查非空普通文件是否存在，不读取图片内容。未列照片、缺失文件、链接、网址和越界路径均计入 `missingImages`。`filesFound` 只统计找到的引用次数，`imagesImported` 始终为 0。不会上传、复制或创建图片记录。
 - `source_ref` 根据来源和旧 ID 的二元数组计算 SHA-256 摘要。旧 ID 使用非空字符串或安全整数，去掉两端空白，整数 1 与字符串 "1" 视为同一 ID。条码相同、旧 ID 不同的复本独立保留。
 

@@ -9,6 +9,8 @@ export type AccessEnv = {
     OWNER_EMAIL: string;
     CSRF_SECRET: string;
     GOOGLE_BOOKS_API?: string;
+    GEMINI_API_KEY?: string;
+    DISCOGS_TOKEN?: string;
     ASSETS?: { fetch(request: Request): Promise<Response> };
   };
   Variables: { expiresAt: number };
@@ -100,6 +102,8 @@ export const session: Handler<AccessEnv> = async (c) => {
   );
   return c.json({
     expiresAt: c.get("expiresAt"),
+    ...(c.env.GEMINI_API_KEY?.trim() ? { gemini: true } : {}),
+    ...(c.env.DISCOGS_TOKEN?.trim() ? { discogs: true } : {}),
     ...(c.env.GOOGLE_BOOKS_API?.trim() ? { googleBooks: true } : {}),
     csrfToken: base64url.encode(new Uint8Array(proof)),
   });

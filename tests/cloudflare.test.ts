@@ -33,6 +33,11 @@ test("only explicit preview builds can use external Access settings", (t) => {
   assert.throws(preview, /PREVIEW_SECRETS_FILE/);
   process.env.PREVIEW_KEEP_SECRETS = "1";
   const retained = preview();
+  assert.equal(retained.worker?.env.GEMINI_API_KEY?.type, "secret");
+  assert.equal(retained.worker?.env.DISCOGS_TOKEN, undefined);
+  process.env.PREVIEW_DISCOGS = "1";
+  assert.equal(preview().worker?.env.DISCOGS_TOKEN?.type, "secret");
+  delete process.env.PREVIEW_DISCOGS;
   process.env.PREVIEW_ENABLE_WORKERS_DEV = "1";
   assert.throws(preview, /Cannot change/);
   delete process.env.PREVIEW_ENABLE_WORKERS_DEV;

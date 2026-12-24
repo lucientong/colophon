@@ -6,19 +6,21 @@ import type { BookEnv } from "./books.ts";
 // records the exact selection in a reserved, non-editable part of the archive.
 // Invalidate this consent on every visibility transition, including batch edits.
 const key = "$._colophon_vault_v1";
-export const clearConsent = `extra_metadata=CASE WHEN json_type(extra_metadata,'${key}') IS NULL
+export const withoutConsent = `CASE WHEN json_type(extra_metadata,'${key}') IS NULL
   THEN extra_metadata ELSE json_remove(extra_metadata,'${key}') END`;
+export const clearConsent = `extra_metadata=${withoutConsent}`;
 const current = `json_extract(a.extra_metadata,'${key}.item_id')=a.id
   AND json_extract(a.extra_metadata,'${key}.revision')=a.revision
   AND json_type(a.extra_metadata,'${key}.signature_ids')='array'
   AND json_type(a.extra_metadata,'${key}.image_ids')='array'`;
-// Only for appending a private image. The original public selection is unchanged.
+// Private additions, loans/returns and shelf moves leave the public selection unchanged.
 // Clear any stale consent rather than letting the next revision reactivate it.
-export const keepCurrentConsent = `extra_metadata=CASE
+export const consentArchive = `CASE
   WHEN json_type(a.extra_metadata,'${key}') IS NULL THEN a.extra_metadata
   WHEN a.visibility='public' AND ${current}
     THEN json_set(a.extra_metadata,'${key}.revision',a.revision+1)
   ELSE json_remove(a.extra_metadata,'${key}') END`;
+export const keepCurrentConsent = `extra_metadata=${consentArchive}`;
 const signers = `SELECT value FROM json_each(a.extra_metadata,'${key}.signature_ids') WHERE type='text'`;
 export const fullSignature = `(${current} AND s.id IN (${signers}))`;
 const independent = "NOT EXISTS (SELECT 1 FROM signatures linked WHERE linked.image_id=p.id)";

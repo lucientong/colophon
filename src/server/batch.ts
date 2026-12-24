@@ -3,6 +3,7 @@ import { bookTextLimits } from "../shared/books.ts";
 import { record, validTags } from "../shared/media.ts";
 import type { BookEnv } from "./books.ts";
 import { clearConsent } from "./grants.ts";
+import { activeItem } from "./lifecycle.ts";
 
 type Store = BookEnv["Bindings"]["DB"];
 export function replaceTags(
@@ -94,6 +95,7 @@ export async function editBatch(c: Context<BookEnv>) {
   const expected = visibility === "private" ? "public" : "private";
   const conflicts = `SELECT j.value->>'$.id' AS id FROM json_each(?) j
  LEFT JOIN items i ON i.id=j.value->>'$.id' AND i.revision=j.value->>'$.revision' AND i.visibility=?
+ ${visibility === "public" ? `AND ${activeItem}` : ""}
  WHERE i.id IS NULL`;
   const targets = `SELECT value->>'$.id' AS id FROM json_each(?) WHERE NOT EXISTS (${conflicts})`;
   const params = [json, json, expected];

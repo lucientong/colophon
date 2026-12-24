@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { type AccessEnv, accessGuard, adminPage, session } from "./access.ts";
 import { books } from "./books.ts";
 import { catalog } from "./catalog.ts";
+import { gemini } from "./gemini.ts";
 import { images } from "./images.ts";
 import { lookup } from "./lookup.ts";
 import { products } from "./products.ts";
@@ -29,6 +30,7 @@ app.route("/api/admin", images);
 app.route("/api/admin", lookup);
 app.route("/api/admin", catalog);
 app.route("/api/admin", products);
+app.route("/api/admin", gemini);
 app.route("/api/public", publicBooks);
 
 app.get("/api/health", (c) => c.json({ status: "ok" }));

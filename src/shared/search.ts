@@ -1,5 +1,5 @@
 import Fuse from "fuse.js";
-import { type Book, normalizeIdentifier } from "./books.ts";
+import { type Book, isFormer, normalizeIdentifier } from "./books.ts";
 import { kitStatuses, kitTechniques } from "./media.ts";
 
 function fold(text: string) {
@@ -56,6 +56,9 @@ function indexBook(book: Book) {
       book.language,
       book.release_year?.toString(),
       book.notes,
+      book.lifecycle?.borrower,
+      book.lifecycle?.recipient,
+      book.lifecycle?.memo,
       book.shelf_location,
       book.shelf_slot_code,
       book.shelf_slot_name,
@@ -79,6 +82,11 @@ function indexBook(book: Book) {
     fields,
     subject,
   };
+}
+
+// Preserve relevance within each group and keep exact codes ahead of other versions.
+export function currentFirst(items: Book[]) {
+  return items.sort((a, b) => Number(isFormer(a.status)) - Number(isFormer(b.status)));
 }
 
 // Build once per authorized snapshot. The caller discards the closure on logout.
@@ -108,24 +116,29 @@ export function createBookSearch(books: Book[]) {
                   row.titles.some((title) => copy.titles.includes(title))),
           ),
       );
-      return [...copies, ...versions].map((row) => row.book);
+      return [
+        ...currentFirst(copies.map((row) => row.book)),
+        ...currentFirst(versions.map((row) => row.book)),
+      ];
     }
 
     const terms = query.trim().split(/\s+/).map(fold).filter(Boolean);
     const artist = artistKey(query);
     const numeric = /^\d+X?$/.test(key);
     if (numeric && key.length >= 10)
-      return rows
-        .filter(({ book }) =>
-          [
-            book.metadata?.jan_code,
-            book.metadata?.discogs_id,
-            book.metadata?.igdb_id,
-            book.shelf_slot_code,
-            book.shelf_slot_name,
-          ].some((value) => value && code(value) === key),
-        )
-        .map((row) => row.book);
+      return currentFirst(
+        rows
+          .filter(({ book }) =>
+            [
+              book.metadata?.jan_code,
+              book.metadata?.discogs_id,
+              book.metadata?.igdb_id,
+              book.shelf_slot_code,
+              book.shelf_slot_name,
+            ].some((value) => value && code(value) === key),
+          )
+          .map((row) => row.book),
+      );
     const exact: Book[] = [];
     const partial: Book[] = [];
     const other: Book[] = [];
@@ -141,10 +154,11 @@ export function createBookSearch(books: Book[]) {
       )
         other.push(row.book);
     }
-    if (exact.length || partial.length || other.length) return [...exact, ...partial, ...other];
+    if (exact.length || partial.length || other.length)
+      return currentFirst([...exact, ...partial, ...other]);
 
     // Short names, numbers and long multi-part queries should not yield near misses.
     if (text.length < 4 || text.length > 32 || !/^\p{L}+$/u.test(text)) return [];
-    return fuzzy.search(text).map((result) => result.item.book);
+    return currentFirst(fuzzy.search(text).map((result) => result.item.book));
   };
 }

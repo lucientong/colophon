@@ -38,6 +38,8 @@ async function open(
     replay = false,
     initial = [copy],
     googleBooks = false,
+    discogs = false,
+    gemini = false,
     touch = false,
     height = 760,
   } = {},
@@ -73,6 +75,8 @@ async function open(
             json: {
               csrfToken: "sample",
               googleBooks,
+              gemini,
+              discogs,
               expiresAt: Math.floor(Date.now() / 1000) + 900,
             },
           });
@@ -565,30 +569,31 @@ test("multi-source book selection retains the chosen source and medium", async (
   const { page, scan, writes } = await open(t, 390);
   const bodies = [];
   await page.route("**/api/admin/scan/lookup", (route) => {
-    bodies.push(route.request().postDataJSON());
+    const body = route.request().postDataJSON();
+    bodies.push(body);
+    const [source] = body.sources;
     return route.fulfill({
       json: {
-        source: "Open Library",
-        candidate: null,
-        choices: [
-          { title: "云海", source: "Open Library" },
-          { title: "雲海", source: "Wikidata" },
-        ],
-        attempts: [
-          { source: "Open Library", status: "matched" },
-          { source: "Wikidata", status: "matched" },
-        ],
+        source,
+        candidate: { title: source === "Wikidata" ? "雲海" : "云海" },
+        attempts: [{ source, status: "matched" }],
       },
     });
   });
   await page.locator(".scan-mode select").selectOption("books");
   await scan("9780804429573");
   await page.locator(".scan-choices summary").click();
-  await page.locator(".scan-choices button").last().click();
+  await page.locator(".scan-choices button").filter({ hasText: "Wikidata" }).click();
   await page.getByText(/扫码 · 9780804429573 · Wikidata/).waitFor();
   assert.equal(await page.locator("dialog select").first().inputValue(), "book");
   assert.equal(await page.locator("[name=title]").inputValue(), "雲海");
-  assert.deepEqual(bodies, [{ isbn: "9780804429573", multi: true }]);
+  assert.deepEqual(
+    bodies.sort((a, b) => a.sources[0].localeCompare(b.sources[0])),
+    [
+      { isbn: "9780804429573", multi: true, sources: ["Open Library"] },
+      { isbn: "9780804429573", multi: true, sources: ["Wikidata"] },
+    ],
+  );
   assert.deepEqual(writes, []);
 });
 test("private catalog opt-in restores only a preference and reuses a series across scans", async (t) => {
@@ -828,35 +833,47 @@ test("retry sends only the failed provider and preserves a previous result", asy
   const sent = [];
   await page.route("**/api/admin/scan/lookup", (route) => {
     const body = route.request().postDataJSON();
+    const [source] = body.sources;
+    const retried = sent.some((req) => req.sources[0] === source);
     sent.push(body);
     return route.fulfill({
       json:
-        sent.length === 1
+        source === "Google Books"
           ? {
-              source: "Google Books",
-              candidate: { title: "林中", creator: "初夏" },
-              attempts: [
-                { source: "Google Books", status: "matched" },
-                { source: "Wikidata", status: "timeout" },
-                { source: "Open Library", status: "missing" },
-              ],
+              source,
+              candidate: {
+                title: "林中",
+                creator: "初夏",
+                publisher_or_label: "纸页社",
+                release_year: 2020,
+              },
+              attempts: [{ source, status: "matched" }],
             }
-          : { candidate: null, attempts: [{ source: "Wikidata", status: "missing" }] },
+          : {
+              candidate: null,
+              attempts: [
+                { source, status: source === "Wikidata" && !retried ? "timeout" : "missing" },
+              ],
+            },
     });
   });
   await page.locator(".scan-mode select").selectOption("booksGoogle");
   await scan("9780804429573");
   await page.getByText(/Wikidata 超时/).waitFor();
-  assert.equal(await page.getByLabel(/选择入库/).count(), 0);
-  assert.equal(await page.getByRole("button", { name: "确认入库", exact: true }).count(), 0);
+  await page.getByRole("button", { name: "确认入库", exact: true }).waitFor();
   page.on("dialog", (d) => d.accept());
   await page.getByRole("button", { name: /重试全部失败项/ }).click();
+  await page.getByText(/Wikidata 无匹配/).waitFor();
   await page.getByRole("button", { name: "确认入库", exact: true }).waitFor();
   assert.equal(await page.locator(".scan-found b").innerText(), "林中");
-  assert.deepEqual(sent, [
-    { isbn: "9780804429573", multi: true, google: true },
-    { isbn: "9780804429573", multi: true, sources: ["Wikidata"] },
-  ]);
+  assert.deepEqual(
+    sent
+      .slice(0, 3)
+      .map((body) => body.sources[0])
+      .sort(),
+    ["Google Books", "Open Library", "Wikidata"],
+  );
+  assert.deepEqual(sent.slice(3), [{ isbn: "9780804429573", multi: true, sources: ["Wikidata"] }]);
   assert.equal(writes.length, 0);
 });
 
@@ -1046,4 +1063,270 @@ test("one verified draft needs explicit confirmation and keeps this round's mode
   assert.equal(await button("书籍").getAttribute("aria-pressed"), "true");
   await button("黑胶").tap();
   assert.equal(await mode.inputValue(), "");
+});
+
+test("Discogs streams an early result and a late conflicting source cannot write an edition", async (t) => {
+  const { page, scan, writes, button } = await open(t, 390, { discogs: true });
+  const gate = Promise.withResolvers();
+  const sent = [];
+  await page.route("**/api/admin/scan/lookup", async (route) => {
+    const { vinyl, sources } = route.request().postDataJSON();
+    assert.equal(vinyl, "4006381333931");
+    assert.equal(sources.length, 1);
+    const [source] = sources;
+    sent.push(source);
+    if (source === "MusicBrainz") await gate.promise;
+    const candidate =
+      source === "Discogs"
+        ? { title: "海风", creator: "海鸥", sourceUrl: "https://www.discogs.com/release/123" }
+        : source === "MusicBrainz"
+          ? { title: "山风", creator: "海鸥" }
+          : null;
+    return route.fulfill({
+      json: {
+        candidate,
+        source,
+        attempts: [{ source, status: candidate ? "matched" : "missing" }],
+      },
+    });
+  });
+  await page.locator(".scan-mode select").selectOption("records");
+  await scan("4006381333931");
+  await page.getByText("海风", { exact: true }).waitFor();
+  await page.getByText(/Wikidata 无匹配/).waitFor();
+  await page.getByText(/MusicBrainz 查询中/).waitFor();
+  assert.deepEqual(sent.sort(), ["Discogs", "MusicBrainz", "Wikidata"]);
+  assert.equal(
+    await page.locator(".discogs-lookup").getAttribute("href"),
+    "https://www.discogs.com/release/123",
+  );
+  assert.equal(await button("确认入库").count(), 0);
+  gate.resolve();
+  await page.getByText(/MusicBrainz 同码/).waitFor();
+  await button("核对登记").click();
+  assert.equal(await page.locator("[name=title]").inputValue(), "");
+  await button("海风 · Discogs").click();
+  assert.equal(await page.locator("[name=title]").inputValue(), "海风");
+  assert.deepEqual(writes, []);
+});
+
+test("a partial lookup keeps verified fields and only retries the interrupted source", async (t) => {
+  const { page, scan, writes } = await open(t);
+  const calls = [];
+  await page.route("**/api/admin/scan/lookup", (route) => {
+    const [source] = route.request().postDataJSON().sources;
+    const first = !calls.includes(source);
+    calls.push(source);
+    if (source === "Wikidata" && first) return;
+    const candidate =
+      source === "Open Library"
+        ? { title: "潮声", creator: "木舟" }
+        : { title: "潮声", publisher_or_label: "南岸社" };
+    return route.fulfill({
+      json: { source, candidate, attempts: [{ source, status: "matched" }] },
+    });
+  });
+  const mode = page.locator(".scan-mode select");
+  await mode.selectOption("books");
+  await scan("9780804429573");
+  await page.getByText("潮声", { exact: true }).waitFor();
+  await mode.selectOption("");
+  await page.getByText(/查询已中断/).waitFor();
+  assert.equal(await page.getByRole("button", { name: "确认入库", exact: true }).count(), 0);
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: /重试全部失败项/ }).click();
+  await page
+    .locator(".scan-found")
+    .getByText(/木舟.*南岸社/)
+    .waitFor();
+  assert.deepEqual(calls.sort(), ["Open Library", "Wikidata", "Wikidata"]);
+  assert.deepEqual(writes, []);
+});
+
+test("Gemini is opt-in, skips existing or complete scans, and stays out of bulk retry and inputs", async (t) => {
+  const { page, button, scan, writes } = await open(t, 390, { gemini: true });
+  const mode = page.locator(".scan-mode select");
+  const smart = page.getByLabel(/本轮智能补查/);
+  const paid = [];
+  await page.route("**/api/admin/scan/lookup", (route) => {
+    const {
+      isbn,
+      sources: [source],
+    } = route.request().postDataJSON();
+    const candidate =
+      isbn === "9780804429573" && source === "Open Library"
+        ? { title: "纸上的海", creator: "木舟", publisher_or_label: "潮声社", release_year: 2022 }
+        : null;
+    return route.fulfill({
+      json: {
+        source,
+        candidate,
+        attempts: [{ source, status: candidate ? "matched" : "missing" }],
+      },
+    });
+  });
+  await page.route("**/api/admin/scan/gemini", (route) => {
+    paid.push(route.request().postDataJSON());
+    assert.equal(route.request().headers()["x-csrf-token"], "sample");
+    return route.fulfill({
+      json: { candidate: null, attempts: [{ source: "Gemini", status: "timeout" }] },
+    });
+  });
+  await mode.selectOption("books");
+  assert.equal(await smart.isChecked(), false);
+  await smart.check();
+  await scan("9780306406157");
+  await scan("9780804429573");
+  await button("确认入库").waitFor();
+  assert.deepEqual(paid, []);
+  await scan("9780140328721");
+  await page.getByText(/Gemini 超时/).waitFor();
+  assert.deepEqual(paid, [{ code: "9780140328721", media: "book" }]);
+  assert.equal(await page.getByRole("button", { name: /重试全部失败项/ }).count(), 0);
+  await page.locator(".scanner li").first().getByRole("button", { name: "核对登记" }).click();
+  assert.equal(await page.locator("[name=title]").inputValue(), "");
+  await button("关闭").click();
+  assert.equal(await smart.isChecked(), true);
+  await button("关闭").click();
+  await button("扫码 (3)").click();
+  await mode.selectOption("books");
+  assert.equal(await smart.isChecked(), false);
+  assert.deepEqual(writes, []);
+});
+
+test("withdrawing consent during a slow product search cancels paid fallback even after re-enabling", async (t) => {
+  const { page, button, scan, writes } = await open(t, 390, { gemini: true });
+  const smart = page.getByLabel(/本轮智能补查/);
+  const gate = Promise.withResolvers();
+  await page.route("**/api/admin/scan/product", async (route) => {
+    await gate.promise;
+    return route.fulfill({
+      json: { candidate: null, attempts: [{ source: "UPCitemdb", status: "missing" }] },
+    });
+  });
+  await page.locator(".scan-mode select").selectOption("product");
+  assert.equal(await smart.count(), 0);
+  await button("游戏").click();
+  await smart.check();
+  const started = page.waitForRequest("**/api/admin/scan/product");
+  await scan("4006381333931");
+  await started;
+  await smart.uncheck();
+  await smart.check();
+  gate.resolve();
+  await page.getByText(/UPCitemdb 无匹配/).waitFor();
+  await button("核对登记").click();
+  assert.equal(await page.locator("[name=title]").inputValue(), "");
+  assert.deepEqual(writes, []);
+});
+
+test("an optional Gemini reference stays visible for review but never populates the form or triggers another paid call", async (t) => {
+  const { page, button, scan, writes } = await open(t, 390, {
+    gemini: true,
+    touch: true,
+    height: 844,
+  });
+  const paid = [];
+  const guidance = {
+    text: "可能是《潮汐花园》模型，尚未核实完整条码。请比对盒侧比例与厂商。",
+    searchEntry: '<a href="https://www.google.com/search?q=sample">搜索建议</a>',
+    links: [
+      {
+        url: "https://vertexaisearch.cloud.google.com/grounding-api-redirect/sample",
+        label: "样例模型目录",
+      },
+    ],
+  };
+  let free = 0;
+  await page.route("**/api/admin/scan/product", (route) =>
+    route.fulfill({
+      json: {
+        candidate: null,
+        attempts: [{ source: "UPCitemdb", status: free++ === 0 ? "timeout" : "missing" }],
+      },
+    }),
+  );
+  await page.route("**/api/admin/scan/gemini", (route) => {
+    paid.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: { candidate: null, attempts: [{ source: "Gemini", status: "weak" }], guidance },
+    });
+  });
+  await button("拼装模型").tap();
+  await page.locator(".scan-mode select").selectOption("product");
+  await page.getByLabel(/本轮智能补查/).check();
+  await scan("4901234567894");
+  await page.getByText(guidance.text).waitFor();
+  assert.equal(
+    await page.getByRole("link", { name: "搜索建议" }).getAttribute("href"),
+    "https://www.google.com/search?q=sample",
+  );
+  assert.equal(await page.locator(".scan-found").count(), 0);
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: /重试全部失败项/ }).click();
+  await page.getByText(/UPCitemdb 无匹配/).waitFor();
+  assert.equal(await page.getByText(guidance.text).count(), 1);
+  await button("核对登记").click();
+  await page.getByText(guidance.text).waitFor();
+  assert.equal(await page.locator("[name=title]").inputValue(), "");
+  assert.deepEqual(paid, [{ code: "4901234567894", media: "model_kit" }]);
+  assert.deepEqual(writes, []);
+});
+
+test("a structured draft can be confirmed while optional Gemini reference is still pending", async (t) => {
+  const { page, button, scan, writes } = await open(t, 390, { gemini: true });
+  const gate = Promise.withResolvers();
+  await page.route("**/api/admin/scan/lookup", (route) => {
+    const [source] = route.request().postDataJSON().sources;
+    const candidate = source === "Wikidata" ? { title: "潮汐花园", creator: "潮声" } : null;
+    return route.fulfill({
+      json: {
+        source,
+        candidate,
+        attempts: [{ source, status: candidate ? "matched" : "missing" }],
+      },
+    });
+  });
+  await page.route("**/api/admin/scan/gemini", (route) => gate.resolve(route));
+  await page.locator(".scan-mode select").selectOption("books");
+  await page.getByLabel(/本轮智能补查/).check();
+  await scan("9780804429573");
+  await page.getByText(/Gemini 查询中/).waitFor();
+  const route = await gate.promise;
+  page.once("dialog", (d) => d.accept());
+  await button("确认入库").click();
+  await page.getByText(/已私密入库 1 件/).waitFor();
+  await route.fulfill({
+    json: { candidate: null, attempts: [{ source: "Gemini", status: "timeout" }] },
+  });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].title, "潮汐花园");
+  assert.equal(await page.getByText(/Gemini 超时/).count(), 0);
+});
+
+test("reviewing an early result stops late sources from overwriting manual edits", async (t) => {
+  const { page, button, scan, writes } = await open(t);
+  const gate = Promise.withResolvers();
+  await page.route("**/api/admin/scan/lookup", (route) => {
+    const [source] = route.request().postDataJSON().sources;
+    if (source === "Open Library") return gate.resolve(route);
+    return route.fulfill({
+      json: {
+        source,
+        candidate: { title: "潮汐花园", creator: "潮声" },
+        attempts: [{ source, status: "matched" }],
+      },
+    });
+  });
+  await page.locator(".scan-mode select").selectOption("books");
+  await scan("9780804429573");
+  await page.getByText("潮汐花园", { exact: true }).waitFor();
+  await page.getByText(/Open Library 查询中/).waitFor();
+  const route = await gate.promise;
+  await button("核对登记").click();
+  const title = page.locator("[name=title]");
+  await title.fill("自定书名");
+  await route.fulfill({ json: { candidate: { title: "晚到的资料" }, source: "Open Library" } });
+  assert.equal(await title.inputValue(), "自定书名");
+  assert.deepEqual(writes, []);
 });

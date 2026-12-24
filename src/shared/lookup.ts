@@ -1,5 +1,5 @@
 export type LookupSource =
-  "Open Library" | "Google Books" | "MusicBrainz" | "Wikidata" | "UPCitemdb";
+  "Open Library" | "Google Books" | "MusicBrainz" | "Wikidata" | "UPCitemdb" | "Discogs" | "Gemini";
 
 export type LookupAttempt = {
   source: LookupSource;
@@ -14,12 +14,16 @@ export type LookupCandidate = {
   artist_id?: string;
   source?: LookupSource;
   sourceUrl?: string;
+  ambiguous?: boolean;
   weak?: boolean;
   publisher_or_label: string | null;
   release_year: number | null;
 };
 
-export type LookupResult = { attempts?: LookupAttempt[] } & (
+export type LookupResult = {
+  attempts?: LookupAttempt[];
+  guidance?: { text: string; searchEntry: string; links: { url: string; label: string }[] };
+} & (
   | { candidate: LookupCandidate; source: LookupSource }
   | { candidate: null; source: LookupSource; choices: LookupCandidate[] }
   | { candidate: null }

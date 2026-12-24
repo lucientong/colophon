@@ -35,7 +35,8 @@ export function reviewLookup(media: Media, result: LookupResult) {
   const rows = lookupRows(result).filter(({ source }) => {
     if (media === "book")
       return source === "Open Library" || source === "Google Books" || source === "Wikidata";
-    if (media === "vinyl") return source === "MusicBrainz" || source === "Wikidata";
+    if (media === "vinyl")
+      return source === "MusicBrainz" || source === "Wikidata" || source === "Discogs";
     return source === "UPCitemdb";
   });
   const exact = rows.filter((row) => !row.weak);
@@ -43,14 +44,20 @@ export function reviewLookup(media: Media, result: LookupResult) {
   const draft: BookInput = { media_type: media, title: "" };
   const fields = new Map<LookupKey, FieldOption[]>();
   const fill: Fill = {};
-  const ambiguous = "choices" in result && rows.length === 1;
+  const ambiguous = ("choices" in result && rows.length === 1) || exact.some((r) => r.ambiguous);
+  // One source with multiple editions or conflicting identity fields must not
+  // lend a missing publisher or artist to a different pressing.
+  const distinct = (key: LookupKey) =>
+    new Set(exact.map((row) => String(row[key] ?? "").trim()).filter(Boolean));
+  const compatible =
+    new Set(exact.map((r) => r.source)).size === exact.length &&
+    lookupKeys.every((key) => distinct(key).size <= 1);
+  const artistIds = exact.map((row) => row.artist_id).filter((v): v is string => !!v);
+  const artistConflict = artistIds.some((a) =>
+    artistIds.some((b) => a !== b && a.split(":")[0] === b.split(":")[0]),
+  );
   let pending =
-    product ||
-    new Set(exact.map((row) => row.source)).size < exact.length ||
-    new Set(exact.map((row) => row.artist_id).filter(Boolean)).size > 1 ||
-    ambiguous ||
-    exact.length !== rows.length ||
-    !!result.attempts?.some((a) => a.status !== "matched" && a.status !== "missing");
+    product || !compatible || artistConflict || ambiguous || exact.length !== rows.length;
   for (const key of lookupKeys) {
     const groups = new Map<string, FieldOption>();
     for (const row of rows) {
@@ -72,7 +79,12 @@ export function reviewLookup(media: Media, result: LookupResult) {
     const first = options.find((opt) => !opt.weak);
     const physical =
       key === "region" || key === "edition_note" || (key === "release_year" && media !== "book");
-    const common = first && exact.every((row) => String(row[key] ?? "").trim() === first.value);
+    const common =
+      first &&
+      exact.every((row) => {
+        const value = String(row[key] ?? "").trim();
+        return value === first.value || (!value && compatible && !artistConflict);
+      });
     if (!first || physical || ambiguous || !common || (product && key !== "title")) {
       pending = true;
       continue;
@@ -87,3 +99,15 @@ export function reviewLookup(media: Media, result: LookupResult) {
 }
 
 export type Review = ReturnType<typeof reviewLookup>;
+
+// Missing critical fields only. Uncertain versions need a human decision,
+// not another paid call to choose between existing matches.
+export function needsEnrichment(media: Media, result: LookupResult) {
+  const { rows } = reviewLookup(media, result);
+  const trusted = rows.filter((row) => !row.weak);
+  if (!trusted.some((row) => row.title)) return true;
+  if (media === "book" || media === "vinyl")
+    return !trusted.some((r) => r.creator) || !trusted.some((r) => r.publisher_or_label);
+  // UPCitemdb only supplies a title, never platform, brand or series.
+  return media !== "other";
+}

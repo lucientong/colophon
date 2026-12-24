@@ -1,10 +1,25 @@
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { barcode } from "../shared/barcode.ts";
-import { type Book, bookStatuses, bookTextLimits, parseIdentifier } from "../shared/books.ts";
+import {
+  type Book,
+  type BookStatus,
+  bookStatuses,
+  bookTextLimits,
+  isFormer,
+  parseIdentifier,
+} from "../shared/books.ts";
 import { isMedia, type Media, type Metadata, metadataFor, validTags } from "../shared/media.ts";
 import { editBatch, replaceGrants, replaceTags } from "./batch.ts";
-import { clearConsent, getGrants, grantInput, grantUpdates } from "./grants.ts";
+import {
+  clearConsent,
+  consentArchive,
+  getGrants,
+  grantInput,
+  grantUpdates,
+  withoutConsent,
+} from "./grants.ts";
+import { activeItem, lifecycleFor, lifecycleKey, readState, storedState } from "./lifecycle.ts";
 
 type Value = string | number | null;
 type Result = { results: unknown[] };
@@ -58,6 +73,8 @@ async function input(c: Context<BookEnv>) {
   let media: Media = "book";
   let tags: string[] | undefined;
   let metadata: unknown;
+  let status: BookStatus | undefined;
+  let lifecycleInput: unknown;
 
   for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
     if (key === "revision" && method !== "POST") {
@@ -72,9 +89,12 @@ async function input(c: Context<BookEnv>) {
       tags = value;
     } else if (key === "metadata") {
       metadata = value;
+    } else if (key === "lifecycle") {
+      lifecycleInput = value;
     } else if (key === "status") {
-      if (typeof value !== "string" || !bookStatuses.some((status) => status === value)) return;
-      values.status = value;
+      status = bookStatuses.find((candidate) => candidate === value);
+      if (!status) return;
+      values.status = isFormer(status) || status === "lent" ? "owned" : status;
     } else if (key === "release_year") {
       if (
         value !== null &&
@@ -114,7 +134,12 @@ async function input(c: Context<BookEnv>) {
     !Object.keys(values).length
   )
     return;
-  return { values, revision, signer, aliases, media, tags, metadata };
+  const lifecycle =
+    status && lifecycleInput !== undefined ? lifecycleFor(status, lifecycleInput) : undefined;
+  if (lifecycleInput !== undefined && !lifecycle) return;
+  const stateOnly =
+    status && Object.keys(body).every((key) => ["status", "lifecycle", "revision"].includes(key));
+  return { values, revision, signer, aliases, media, tags, metadata, status, lifecycle, stateOnly };
 }
 
 // The quick editor owns only its single, private M1 signature. Never rewrite a
@@ -177,12 +202,14 @@ function book(row: unknown): Book {
     inscriptions_json,
     ...fields
   } = row as Row;
-  const metadata = metadataFor(fields.media_type, JSON.parse(archive), true);
+  const privateData = JSON.parse(archive);
+  const metadata = metadataFor(fields.media_type, privateData, true);
   const tags: string[] = JSON.parse(tag_names);
   const inscriptions: string[] = inscriptions_json ? JSON.parse(inscriptions_json) : [];
   const signer_names: string[] = JSON.parse(names);
   return {
     ...fields,
+    ...readState(privateData),
     ...(metadata && Object.keys(metadata).length ? { metadata } : {}),
     ...(tags.length ? { tags } : {}),
     ...(has_images ? { has_images: true } : {}),
@@ -260,7 +287,11 @@ books.post("/items", limit, async (c) => {
   )
     return c.json({ error: "invalid_input" }, 400);
   if (metadata.build_status === null) delete metadata.build_status;
-  data.values.extra_metadata = JSON.stringify({ ...metadata, aliases: data.aliases ?? undefined });
+  data.values.extra_metadata = JSON.stringify({
+    ...metadata,
+    aliases: data.aliases ?? undefined,
+    [lifecycleKey]: data.status && storedState(data.status, data.lifecycle),
+  });
   data.values.media_type = data.media;
   if (key) data.values.source_ref = `scan:${key.toLowerCase()}`;
   // A replay inserts no row. Scope all dependent writes to the fresh server ID,
@@ -335,7 +366,7 @@ async function changeVisibility(
   const params: (string | number)[] = [id, revision];
   let guard = "i.id=? AND i.revision=?";
   if (visibility === "public") {
-    guard += " AND i.visibility='private'";
+    guard += ` AND i.visibility='private' AND ${activeItem}`;
     if (publishSigner)
       guard += ` AND ${simpleSignature} AND EXISTS (SELECT 1 FROM signatures s WHERE s.item_id=i.id)`;
     if (coverId) {
@@ -370,6 +401,7 @@ async function changeVisibility(
   if (result.at(-2)?.results.length) return c.json({ item: book(row) });
   if (row.revision !== revision) return c.json({ error: "revision_conflict" }, 409);
   if (row.visibility === visibility) return c.json({ error: "visibility_conflict" }, 409);
+  if (isFormer(book(row).status)) return c.json({ error: "status_conflict" }, 409);
   const signerConflict = publishSigner && (!row.signer_editable || !JSON.parse(row.names).length);
   return c.json({ error: signerConflict ? "signature_conflict" : "image_conflict" }, 409);
 }
@@ -388,6 +420,7 @@ async function edit(c: ItemContext) {
   // to the source archive, including when the quick editor sends a blank field.
   const canSetAliases = "COALESCE(json_type(i.extra_metadata, '$.aliases'),'text')='text'";
   let patch: string | undefined;
+  let state: ReturnType<typeof storedState>;
   if (data.metadata !== undefined || values.status !== undefined) {
     const row = (await detail(db, id).all()).results[0] as Row | undefined;
     if (!row) return c.json({ error: "not_found" }, 404);
@@ -408,6 +441,31 @@ async function edit(c: ItemContext) {
       hasKitProgress({ ...known, ...metadata })
     )
       return c.json({ error: "invalid_input" }, 400);
+    if (data.status) {
+      const previous = readState(archive);
+      state = storedState(
+        data.status,
+        data.lifecycle ?? (data.status === previous?.status ? previous.lifecycle : undefined),
+      );
+      if (row.visibility === "public" && data.stateOnly && data.values.status === "owned") {
+        // Public items only accept this narrow change. Loan details never
+        // enter display metadata. Disposal also triggers grant revocation.
+        const former = isFormer(data.status);
+        const base = former ? withoutConsent : consentArchive;
+        const result = await db.batch([
+          db
+            .prepare(`UPDATE items AS a SET status='owned',
+            ${former ? "visibility='private',shelf_slot_id=NULL," : ""}
+            extra_metadata=${state ? `json_set(${base},'$.${lifecycleKey}',json(?))` : `json_remove(${base},'$.${lifecycleKey}')`},
+            revision=revision+1, updated_at=CURRENT_TIMESTAMP
+            WHERE id=? AND revision=? AND visibility='public' RETURNING id`)
+            .bind(...(state ? [JSON.stringify(state)] : []), id, revision),
+          detail(db, id),
+        ]);
+        if (!result[0]?.results.length) return c.json({ error: "revision_conflict" }, 409);
+        return c.json({ item: book(result[1]?.results[0]) });
+      }
+    }
     if (data.metadata !== undefined) patch = JSON.stringify(metadata);
   }
   const guard = `i.id = ? AND i.visibility='private' AND i.revision=?
@@ -452,6 +510,14 @@ async function edit(c: ItemContext) {
     } else if (aliases === null) {
       archive = `CASE WHEN json_type(extra_metadata,'$.aliases')='text'
         THEN json_remove(extra_metadata,'$.aliases') ELSE extra_metadata END`;
+    }
+    if (data.status) {
+      archive = `json_remove(${archive},'$.${lifecycleKey}')`;
+      if (state) {
+        archive = `json_set(${archive},'$.${lifecycleKey}',json(?))`;
+        args.push(JSON.stringify(state));
+      }
+      if (isFormer(data.status)) assignments.push("shelf_slot_id=NULL");
     }
     if (patch) {
       archive = `json_patch(${archive},?)`;

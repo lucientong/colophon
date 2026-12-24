@@ -10,7 +10,7 @@ const item: LookupCandidate = {
   release_year: 2014,
 };
 
-test("equal book fields are safe but conflicts, weak leads and failures require review", () => {
+test("equal book fields are safe but conflicts, weak leads require review while a failed secondary source does not block", () => {
   const agreed = reviewLookup("book", {
     source: "Open Library",
     candidate: null,
@@ -50,7 +50,7 @@ test("equal book fields are safe but conflicts, weak leads and failures require 
       { source: "Wikidata", status: "timeout" },
     ],
   });
-  assert.equal(partial.batchSafe, false);
+  assert.equal(partial.batchSafe, true);
   assert.equal(partial.draft.title, item.title);
 });
 

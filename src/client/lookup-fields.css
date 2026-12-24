@@ -84,3 +84,22 @@
 .scan-lookup {
   display: flow-root;
 }
+
+.lookup-guidance {
+  margin-block: 0.75rem;
+  padding-inline-start: 0.75rem;
+  border-inline-start: 2px solid var(--accent);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.lookup-guidance p {
+  white-space: pre-wrap;
+}
+.lookup-guidance a {
+  display: inline-block;
+  padding: 0.55rem 0.75rem 0.55rem 0;
+}
+.lookup-guidance > div {
+  max-width: 100%;
+  overflow-x: auto;
+}

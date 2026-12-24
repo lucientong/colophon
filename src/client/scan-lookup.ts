@@ -3,9 +3,9 @@ import type { LookupCandidate, LookupResult, LookupSource } from "../shared/look
 import type { Media } from "../shared/media.ts";
 import type { PendingScan } from "./barcodes.ts";
 import type { Session } from "./books.ts";
-import { lookupNote, type Mode, networks, requestLookup } from "./lookup.tsx";
-import { reviewLookup } from "./review-lookup.ts";
-import { failedResult, failedSources, mergeRetry } from "./scan-review.ts";
+import { lookupNote, type Mode, requestGemini, requestLookup } from "./lookup.tsx";
+import { needsEnrichment, reviewLookup } from "./review-lookup.ts";
+import { failedResult, mergeRetry, retrySources } from "./scan-review.ts";
 
 export type { Mode };
 export function medium(mode: Mode) {
@@ -30,20 +30,18 @@ export function suggestion(media: Media, candidate: LookupCandidate) {
   };
 }
 
-function patchFor(entry: PendingScan, result: LookupResult): Partial<PendingScan> {
-  const lookup = mergeRetry(entry.lookup, result);
+function patchFor(entry: PendingScan, lookup: LookupResult): Partial<PendingScan> {
   const { rows, draft } = reviewLookup(entry.medium ?? "other", lookup);
-  // A matched product title provides no evidence of its category.
   if (!entry.medium) delete draft.media_type;
-  const failed = failedSources(lookup);
-  const note = [
-    lookupNote(lookup),
-    !rows.length && !failed.length ? "未查到同码版本，可手填或载入清单。" : "",
-  ]
-    .filter(Boolean)
-    .join("。");
+  const note = lookupNote(lookup);
   return { lookup, note, draft: rows.length ? draft : undefined, source: rows[0]?.source };
 }
+
+type Job = {
+  entry: PendingScan;
+  sources: readonly LookupSource[];
+  consent?: number;
+};
 
 export function useScanLookup(
   session: Session,
@@ -51,77 +49,155 @@ export function useScanLookup(
   setMode: (mode: Mode | "") => void,
   setQueue: React.Dispatch<React.SetStateAction<PendingScan[]>>,
 ) {
-  const [jobs, setJobs] = useState<PendingScan[]>([]);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [suggestions, setSuggestions] = useState<PendingScan[]>([]);
+  const paid = useRef<AbortController | undefined>(undefined);
+  const nextPaid = useRef(0);
+  const consent = useRef(0);
   const running = useRef(new Map<string, AbortController>());
   const nextStart = useRef(0);
+  const stopPaid = useCallback(() => {
+    consent.current++;
+    paid.current?.abort();
+    paid.current = undefined;
+  }, []);
   const stop = useCallback(() => {
+    stopPaid();
     for (const controller of running.current.values()) controller.abort();
     running.current.clear();
-  }, []);
+  }, [stopPaid]);
   useEffect(() => stop, [stop]);
 
-  // Stagger starts to respect provider quotas, but a slow response need not
-  // block the next item. Only a user action can queue a new or failed scan.
+  const update = useCallback(
+    (entry: PendingScan, result: LookupResult) => {
+      const patch = patchFor(entry, result);
+      setQueue((items) =>
+        items.map((item) => (item.scanId === entry.scanId ? { ...item, ...patch } : item)),
+      );
+    },
+    [setQueue],
+  );
+
+  // Per-code requests start together. Show each response without waiting for the slowest source.
   useEffect(() => {
     const active = running.current;
-    const first = jobs.find((j) => !active.has(j.scanId));
-    const target = first?.lookupMode;
-    if (!first || !target || active.size >= 2 || session.signal.aborted) return;
+    const job = jobs.find((j) => !active.has(j.entry.scanId));
+    const target = job?.entry.lookupMode;
+    if (!job || !target || active.size >= 2 || session.signal.aborted) return;
+    const { entry, sources } = job;
     const timer = window.setTimeout(
       async () => {
         const controller = new AbortController();
         const { signal } = controller;
-        active.set(first.scanId, controller);
+        active.set(entry.scanId, controller);
         nextStart.current = Date.now() + (target === "product" ? 1600 : 1200);
         setJobs((list) => [...list]);
-        const failed = failedSources(first.lookup);
-        let result: LookupResult;
-        try {
-          result = await requestLookup(
-            target,
-            first.key,
-            session,
-            signal,
-            onExpire,
-            failed.length ? failed : undefined,
-          );
-        } catch {
-          result = failedResult(failed.length ? failed : networks[target]);
-        }
-        if (signal.aborted || session.signal.aborted) return;
-        const patch = patchFor(first, result);
-        setQueue((list) =>
-          list.map((item) => (item.scanId === first.scanId ? { ...item, ...patch } : item)),
+        let combined = entry.lookup;
+        await Promise.all(
+          sources.map(async (source) => {
+            let next: LookupResult;
+            try {
+              next = await requestLookup(target, entry.key, session, signal, onExpire, [source]);
+              if (!next.attempts?.length) {
+                next.attempts = [
+                  { source, status: next.candidate || "choices" in next ? "matched" : "missing" },
+                ];
+              }
+            } catch (error) {
+              next = failedResult([source], error);
+            }
+            if (signal.aborted || session.signal.aborted) return;
+            combined = mergeRetry(combined, next);
+            update(entry, combined);
+            setJobs((list) =>
+              list.map((j) =>
+                j.entry.scanId === entry.scanId
+                  ? { ...j, sources: j.sources.filter((s) => s !== source) }
+                  : j,
+              ),
+            );
+          }),
         );
-        active.delete(first.scanId);
-        setJobs((list) => list.filter((job) => job.scanId !== first.scanId));
+        if (signal.aborted || session.signal.aborted) return;
+        if (
+          job.consent === consent.current &&
+          session.gemini &&
+          entry.medium &&
+          combined &&
+          needsEnrichment(entry.medium, combined)
+        ) {
+          const lookup = combined;
+          setSuggestions((list) => [...list, { ...entry, lookup }]);
+        }
+        active.delete(entry.scanId);
+        setJobs((list) => list.filter((j) => j.entry.scanId !== entry.scanId));
       },
       Math.max(0, nextStart.current - Date.now()),
     );
     return () => window.clearTimeout(timer);
-  }, [jobs, session, onExpire, setQueue]);
+  }, [jobs, session, onExpire, update]);
+
+  // A single independent paid lane keeps slow grounding calls off the free lookup queue.
+  useEffect(() => {
+    const entry = suggestions[0];
+    const medium = entry?.medium;
+    if (!entry || !medium || paid.current || session.signal.aborted) return;
+    const timer = window.setTimeout(
+      async () => {
+        const controller = new AbortController();
+        paid.current = controller;
+        nextPaid.current = Date.now() + 1600;
+        let next: LookupResult;
+        try {
+          next = await requestGemini(entry.key, medium, session, controller.signal, onExpire);
+        } catch (error) {
+          next = failedResult(["Gemini"], error);
+        }
+        if (controller.signal.aborted || session.signal.aborted) return;
+        update(entry, mergeRetry(entry.lookup, next));
+        paid.current = undefined;
+        setSuggestions((list) => list.filter((item) => item.scanId !== entry.scanId));
+      },
+      Math.max(0, nextPaid.current - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [suggestions, session, onExpire, update]);
 
   return {
-    jobs,
+    waiting: new Map<string, readonly LookupSource[]>([
+      ...jobs.map((j) => [j.entry.scanId, j.sources] as const),
+      ...suggestions.map((entry) => [entry.scanId, ["Gemini"]] as const),
+    ]),
+    stopSuggestions: () => {
+      stopPaid();
+      setSuggestions([]);
+    },
     change: (value: Mode | "") => {
       stop();
       setJobs([]);
+      setSuggestions([]);
       setMode(value);
     },
     remove: (id: string) => {
       running.current.get(id)?.abort();
       running.current.delete(id);
-      setJobs((list) => list.filter((j) => j.scanId !== id));
+      setJobs((list) => list.filter((j) => j.entry.scanId !== id));
+      if (suggestions[0]?.scanId === id) {
+        paid.current?.abort();
+        paid.current = undefined;
+      }
+      setSuggestions((list) => list.filter((item) => item.scanId !== id));
     },
-    enqueue: useCallback((entry: PendingScan) => setJobs((list) => [...list, entry]), []),
+    enqueue: useCallback((entry: PendingScan, smart: boolean) => {
+      const sources = entry.lookupSources;
+      const optedIn = smart ? consent.current : undefined;
+      if (sources) setJobs((list) => [...list, { entry, sources, consent: optedIn }]);
+    }, []),
     retry: (entries: PendingScan[]) => {
-      const sources = new Set(
-        entries.flatMap((e): readonly LookupSource[] =>
-          e.lookupMode && !e.lookup ? networks[e.lookupMode] : failedSources(e.lookup),
-        ),
-      );
+      const retryJobs = entries.map((entry) => ({ entry, sources: retrySources(entry) }));
+      const sources = new Set(retryJobs.flatMap((job) => job.sources));
       if (
-        !entries.length ||
+        !sources.size ||
         !window.confirm(
           `仅重试 ${entries.length} 条失败或中断的来源，按原查询发送对应号码到 ${[...sources].join("、")}。继续？`,
         )
@@ -129,7 +205,7 @@ export function useScanLookup(
         return;
       setJobs((list) => [
         ...list,
-        ...entries.filter((e) => !list.some((j) => j.scanId === e.scanId)),
+        ...retryJobs.filter(({ entry }) => !list.some((j) => j.entry.scanId === entry.scanId)),
       ]);
     },
   };
