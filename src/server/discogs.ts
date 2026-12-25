@@ -1,6 +1,6 @@
 import { bookTextLimits } from "../shared/books.ts";
 import type { LookupCandidate, LookupResult } from "../shared/lookup.ts";
-import { record, validArtistId } from "../shared/media.ts";
+import { type RecordFormat, record, validArtistId } from "../shared/media.ts";
 import { fetchCatalog, plain, Throttled, vinylCode } from "./lookup-source.ts";
 
 const source = "Discogs";
@@ -59,14 +59,19 @@ function gtin(value: unknown) {
 
 type Search = { barcode: string } | { catno: string };
 
-function match(row: unknown, query: Search): LookupCandidate | undefined {
+function matchesFormat(values: unknown[], format: RecordFormat) {
+  const cd = format === "cd";
+  return values.includes(cd ? "CD" : "Vinyl") && !values.includes(cd ? "Vinyl" : "CD");
+}
+
+function match(row: unknown, query: Search, format: RecordFormat): LookupCandidate | undefined {
   if (
     !record(row) ||
     row.type !== "release" ||
     !Number.isSafeInteger(row.id) ||
     Number(row.id) < 1 ||
     !Array.isArray(row.format) ||
-    !row.format.includes("Vinyl")
+    !matchesFormat(row.format, format)
   )
     return;
   if ("barcode" in query) {
@@ -100,10 +105,14 @@ function match(row: unknown, query: Search): LookupCandidate | undefined {
   };
 }
 
-async function search(query: Search, token: string): Promise<LookupResult> {
+async function search(
+  query: Search,
+  token: string,
+  format: RecordFormat = "vinyl",
+): Promise<LookupResult> {
   const params = new URLSearchParams({
     type: "release",
-    format: "Vinyl",
+    format: format === "cd" ? "CD" : "Vinyl",
     ...query,
     per_page: "10",
   });
@@ -118,7 +127,7 @@ async function search(query: Search, token: string): Promise<LookupResult> {
     (Number(data.pagination.items) > 0 && !data.results.length)
   )
     throw new Error("invalid response");
-  const choices = data.results.flatMap((row) => match(row, query) ?? []);
+  const choices = data.results.flatMap((row) => match(row, query, format) ?? []);
   if (!choices[0]) return { candidate: null };
   if ("catno" in query || data.pagination.items !== 1) return { source, candidate: null, choices };
   return { source, candidate: choices[0] };
@@ -126,7 +135,7 @@ async function search(query: Search, token: string): Promise<LookupResult> {
 
 // A release ID is not an artist ID. Attach the latter only if the detail
 // page independently confirms the pressing and a single matching credit.
-function credit(data: unknown, candidate: LookupCandidate, code: string) {
+function credit(data: unknown, candidate: LookupCandidate, code: string, format: RecordFormat) {
   if (!record(data) || data.id !== Number(candidate.discogs_id)) return;
   const formats = data.formats;
   const ids = data.identifiers;
@@ -138,7 +147,10 @@ function credit(data: unknown, candidate: LookupCandidate, code: string) {
   if (
     !codes.length ||
     codes.some((v) => v !== code) ||
-    !formats.some((f) => record(f) && f.name === "Vinyl")
+    !matchesFormat(
+      formats.filter(record).map((f) => f.name),
+      format,
+    )
   ) {
     candidate.weak = true;
     return;
@@ -159,15 +171,19 @@ function credit(data: unknown, candidate: LookupCandidate, code: string) {
   if (validArtistId(id)) candidate.artist_id = id;
 }
 
-export async function queryDiscogs(code: string, token: string): Promise<LookupResult> {
+export async function queryDiscogs(
+  code: string,
+  token: string,
+  format: RecordFormat = "vinyl",
+): Promise<LookupResult> {
   if (!token || vinylCode(code) !== code) throw new Error("invalid input");
-  const result = await search({ barcode: code }, token);
+  const result = await search({ barcode: code }, token, format);
   const row = result.candidate;
   if (row?.creator) {
     // Never follow a resource URL supplied by a third-party search row.
     // Search metadata remains usable if the optional detail request fails.
     try {
-      credit(await request(`releases/${row.discogs_id}`, token, 3000), row, code);
+      credit(await request(`releases/${row.discogs_id}`, token, 3000), row, code, format);
     } catch {
       return result;
     }
@@ -175,7 +191,11 @@ export async function queryDiscogs(code: string, token: string): Promise<LookupR
   return result;
 }
 
-export async function queryDiscogsCatalog(catalog: string, token: string): Promise<LookupResult> {
+export async function queryDiscogsCatalog(
+  catalog: string,
+  token: string,
+  format: RecordFormat = "vinyl",
+): Promise<LookupResult> {
   if (!token || catalogNumber(catalog) !== catalog) throw new Error("invalid input");
-  return search({ catno: catalog }, token);
+  return search({ catno: catalog }, token, format);
 }

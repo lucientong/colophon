@@ -30,7 +30,7 @@ function Album({ close, children }: { close: () => void; children: ReactNode }) 
     return () => el?.close();
   }, []);
   return (
-    <dialog ref={ref} className="edition-dialog" aria-label="馆主藏品档案" onCancel={close}>
+    <dialog ref={ref} className="edition-dialog" aria-label="我的收藏档案" onCancel={close}>
       <button className="edition-close" type="button" onClick={close}>
         合上书　×
       </button>

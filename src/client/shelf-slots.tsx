@@ -287,7 +287,7 @@ export function ShelfSlots({
           <div className="slot-row">
             <ItemLabel book={origin} showSlot />
           </div>
-          <p>格位仅馆主可见。手填位置和公开状态保持不变。</p>
+          <p>格位仅自己可见。手填位置和公开状态保持不变。</p>
           {page === "move" && (
             <>
               <label>
@@ -327,7 +327,7 @@ export function ShelfSlots({
       return (
         <>
           <div className="slot-actions">
-            <p>{shelves.length} 个格位 · 仅馆主可见</p>
+            <p>{shelves.length} 个格位 · 仅自己可见</p>
             <button type="button" className="primary" onClick={() => navigate("create")}>
               新建格位
             </button>

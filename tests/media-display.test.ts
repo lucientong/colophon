@@ -28,7 +28,7 @@ test("the shared display keeps the lamp off detail views and omits absent detail
 
   const withObi = display("vinyl", { has_obi: true, rpm: "33 RPM", color: "蓝" });
   assert.match(withObi, /record-obi/);
-  assert.match(withObi, /33 RPM · 蓝 · 有侧标/);
+  assert.match(withObi, /33 RPM<\/span><span>蓝<\/span><span>有侧标/);
 
   const other = display("game");
   assert.match(other, /data-lit="false"/);

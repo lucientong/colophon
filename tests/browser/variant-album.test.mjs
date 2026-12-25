@@ -72,7 +72,7 @@ async function open(t, width = 320) {
 
 test("mobile variant album checks pasted names and preserves duplicate quantities", async (t) => {
   const { button, page, writes } = await open(t);
-  await button("登记藏品").click();
+  await button("添加收藏").click();
   await page.locator("dialog select").first().selectOption("gacha");
   await page.locator("[name=title]").fill("季风来信");
   await page.getByText("批量添加款式").click();
@@ -127,7 +127,7 @@ test("mobile variant album checks pasted names and preserves duplicate quantitie
 
 test("scan a partial series, increment one variant and complete its checklist", async (t) => {
   const { button, page, writes } = await open(t, 390);
-  await button("登记藏品").click();
+  await button("添加收藏").click();
   await page.locator("dialog select").first().selectOption("gacha");
   await page.locator("[name=title]").fill("风声");
   await page.locator("[name=identifier_value]").fill("4006381333931");

@@ -4,9 +4,12 @@ import {
   isKitBacklog,
   kitStatuses,
   kitTechniques,
+  kitTypes,
   type Media,
+  mediaLabel,
   mediaNames,
   progress,
+  recordFormats,
 } from "../shared/media.ts";
 import { createBookSearch } from "../shared/search.ts";
 import type { PendingScan } from "./barcodes.ts";
@@ -105,7 +108,9 @@ function BookRow({ book, select, returnLoan }: EntryProps) {
           data-shade={book.title.charCodeAt(0) % 4}
         >
           {book.media_type === "model_kit"
-            ? book.metadata?.grade || "KIT"
+            ? book.metadata?.kit_type === "lego"
+              ? "积木"
+              : book.metadata?.grade || "KIT"
             : Array.from(book.title).slice(0, 4).join("")}
         </span>
         <span className="book-info">
@@ -115,7 +120,9 @@ function BookRow({ book, select, returnLoan }: EntryProps) {
             <>
               <span>
                 {[
+                  book.metadata?.set_number && `#${book.metadata.set_number}`,
                   book.metadata?.series,
+                  book.metadata?.piece_count && `${book.metadata.piece_count} 粒`,
                   book.metadata?.subject,
                   book.metadata?.manufacturer,
                   book.metadata?.grade,
@@ -129,7 +136,7 @@ function BookRow({ book, select, returnLoan }: EntryProps) {
                   {[
                     book.metadata?.build_status
                       ? kitStatuses[book.metadata.build_status]
-                      : "进度未登记",
+                      : "进度未记录",
                     ...(book.metadata?.techniques ?? []).map((key) => kitTechniques[key]),
                   ].join(" · ")}
                 </span>
@@ -157,7 +164,8 @@ function BookRow({ book, select, returnLoan }: EntryProps) {
           {book.tags?.length && <span>{book.tags.map((tag) => `#${tag}`).join(" ")}</span>}
           <span>
             {[
-              mediaNames[book.media_type],
+              mediaLabel(book.media_type, book.metadata),
+              book.metadata?.packaging,
               book.metadata?.platform,
               book.metadata?.character,
               book.creator,
@@ -216,10 +224,10 @@ function BookRow({ book, select, returnLoan }: EntryProps) {
         <button
           className="receive"
           type="button"
-          aria-label={`将《${book.title}》#${book.id.slice(-6)} 转入库`}
+          aria-label={`将《${book.title}》#${book.id.slice(-6)} 标为已拥有`}
           onClick={() => select({ mode: "edit", book, receive: true })}
         >
-          转入库
+          标为已拥有
         </button>
       )}
     </li>
@@ -243,6 +251,7 @@ export default function Bookshelf({
   const [offline, setOffline] = useState(!navigator.onLine);
   const [batch, setBatch] = useState<{ books: Book[]; visibility?: Book["visibility"] }>();
   const [media, setMedia] = useState("");
+  const [subtype, setSubtype] = useState("");
   const [kitFilter, setKitFilter] = useState("");
   const [region, setRegion] = useState("");
   const [signed, setSigned] = useState("");
@@ -256,7 +265,7 @@ export default function Bookshelf({
     /^\/admin\/scan\/?$/.test(window.location.pathname),
   );
   const [library, setLibrary] = useState<Library>();
-  const [scanLock, setScanLock] = useState<Media | "">("");
+  const [scanLock, setScanLock] = useState<Media | "cd" | "">("");
   const [scanSmart, setScanSmart] = useState(false);
   const [scanMode, setScanMode] = useState<Mode | "">("");
   const [scanReport, setScanReport] = useState("");
@@ -315,6 +324,7 @@ export default function Bookshelf({
   function refresh() {
     setMedia("");
     setKitFilter("");
+    setSubtype("");
     setSigned("");
     setRegion("");
     setTag("");
@@ -383,6 +393,10 @@ export default function Bookshelf({
         .filter(
           (book) =>
             (!media || media === book.media_type) &&
+            (!subtype ||
+              (media === "vinyl"
+                ? (book.metadata?.format ?? "vinyl")
+                : (book.metadata?.kit_type ?? "plastic_model")) === subtype) &&
             (!region || book.region === region) &&
             (!tag || book.tags?.includes(tag)) &&
             (!signed || (signed === "yes") === book.signer_names.length > 0),
@@ -395,7 +409,7 @@ export default function Bookshelf({
     } catch {
       return;
     }
-  }, [index, query, media, region, tag, signed, kitFilter]);
+  }, [index, query, media, region, tag, signed, kitFilter, subtype]);
   const results = matches?.results;
   const searching = !!query.trim();
   const filtered = results?.filter((book) => inFilter(book, filter, searching)) ?? [];
@@ -436,9 +450,9 @@ export default function Bookshelf({
             <rect x="3" y="7" width="10" height="8" rx="1.5" />
             <path d="M5 7V5a3 3 0 0 1 6 0v2" />
           </svg>
-          仅馆主可见
+          仅自己可见
         </span>
-        <fieldset className="owner-view" aria-label="馆主视图">
+        <fieldset className="owner-view" aria-label="我的书房">
           {(["catalog", "study"] as const).map((mode) => (
             <button
               key={mode}
@@ -488,7 +502,7 @@ export default function Bookshelf({
           className="primary"
           onClick={() => select({ mode: "new" })}
         >
-          <span aria-hidden="true">＋</span> 登记藏品
+          <span aria-hidden="true">＋</span> 添加收藏
         </button>
       </div>
       <search className="book-search">
@@ -512,7 +526,7 @@ export default function Bookshelf({
           aria-label="查找藏品"
           placeholder={
             media === "model_kit"
-              ? "查重 · JAN 码、名称、机体或等级"
+              ? "查重 · 条码、套装编号、机体或等级"
               : "查重 · ISBN、名称、款式、签名人"
           }
           value={query}
@@ -539,6 +553,7 @@ export default function Bookshelf({
           onChange={(e) => {
             setMedia(e.target.value);
             setKitFilter("");
+            setSubtype("");
             changeFilter(filter);
           }}
         >
@@ -590,6 +605,26 @@ export default function Bookshelf({
             <option key={v}>{v}</option>
           ))}
         </select>
+        {(media === "model_kit" || media === "vinyl") && (
+          <div className="kit-filters">
+            <select
+              disabled={!results}
+              aria-label={media === "vinyl" ? "筛选唱片介质" : "筛选模型类型"}
+              value={subtype}
+              onChange={(event) => {
+                setSubtype(event.target.value);
+                changeFilter(filter);
+              }}
+            >
+              <option value="">{media === "vinyl" ? "全部介质" : "全部模型类型"}</option>
+              {Object.entries(media === "vinyl" ? recordFormats : kitTypes).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         {media === "model_kit" && (
           <div className="kit-filters">
             <select
@@ -608,7 +643,7 @@ export default function Bookshelf({
                   {label}
                 </option>
               ))}
-              <option value="unset">进度未登记</option>
+              <option value="unset">进度未记录</option>
             </select>
             <span>堆积 {matches?.backlog ?? "—"} 盒</span>
           </div>
@@ -719,8 +754,8 @@ export default function Bookshelf({
             ) : (
               <>
                 <img className="study" src={study} alt="" width={560} height={308} />
-                <h2>登记你的第一件藏品</h2>
-                <p>新藏品默认收入私密收藏，仅馆主可见。</p>
+                <h2>添加第一件收藏</h2>
+                <p>新添加的收藏默认为私密，仅自己可见。</p>
               </>
             )}
           </div>

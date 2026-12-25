@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { mediaNames } from "../shared/media.ts";
+import { mediaLabel } from "../shared/media.ts";
 import { adjacentBook, swipeStep } from "./exhibition-state.ts";
 import type { PublicBook } from "./public-books.ts";
 import { PublicCover } from "./public-cover.tsx";
@@ -29,7 +29,7 @@ export function EmptyStudy() {
 
 export function label(book: PublicBook) {
   return [
-    book.media_type && book.media_type !== "book" && mediaNames[book.media_type],
+    book.media_type && book.media_type !== "book" && mediaLabel(book.media_type, book.metadata),
     book.title,
     book.creator,
     book.edition_note || book.release_year,
@@ -120,7 +120,7 @@ export function Desk({ books, current, pick, open }: Props) {
         )}
         <div role="status">
           <small>
-            {current + 1} / {count} {mixed && mediaNames[book.media_type ?? "book"]}
+            {current + 1} / {count} {mixed && mediaLabel(book.media_type ?? "book", book.metadata)}
           </small>
           <h2>{book.title}</h2>
           <p>

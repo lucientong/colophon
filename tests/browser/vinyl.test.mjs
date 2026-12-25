@@ -49,7 +49,7 @@ test("vinyl identification and manual catalog review", async (suite) => {
     await page.goto(`${origin}/admin`);
     if (scan) {
       await click("扫码");
-      await click("黑胶");
+      await click("唱片");
     }
     t.after(() => assert.deepEqual(errors, []));
     return {
@@ -72,7 +72,7 @@ test("vinyl identification and manual catalog review", async (suite) => {
       );
       await page.route("**/api/admin/scan/discogs", (route) => route.fulfill({ json: editions }));
       await read();
-      await click("核对登记");
+      await click("核对后添加");
       await page.getByLabel(/同时查 Wikidata/).check();
       await click("查询黑胶");
       await click("还原Discogs 发行 ID");
@@ -104,7 +104,7 @@ test("vinyl identification and manual catalog review", async (suite) => {
         return route.fulfill({ json: editions });
       });
       await read();
-      await click("核对登记");
+      await click("核对后添加");
       await input("creator").fill("手动艺名");
       await page.locator(".lookup-catalog summary").click();
       const code = page.getByLabel("唱片编号");
@@ -177,7 +177,7 @@ test("vinyl identification and manual catalog review", async (suite) => {
         await route.fulfill({ json: { source: "Discogs", candidate: record } });
       });
       await read();
-      await click("核对登记");
+      await click("核对后添加");
       await input("discogs_id").fill("789");
       await page.getByLabel(/同时查 Wikidata/).check();
       await click("查询黑胶");
@@ -210,7 +210,7 @@ test("vinyl identification and manual catalog review", async (suite) => {
       await page.locator(".scan-mode select").selectOption("records");
       await read();
       await page.getByText(/四月声 · 松间唱片/).waitFor();
-      await click("核对登记");
+      await click("核对后添加");
       assert.equal(await input("creator").inputValue(), "四月声");
       assert.equal(await input("artist_credit").inputValue(), record.creator);
       assert.equal(await input("artist_id").inputValue(), record.artist_id);

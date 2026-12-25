@@ -70,7 +70,10 @@ test("glass cases keep owner work logs private and use a sprue when the image is
   const fallback = display(visitor.MediaDisplay);
   assert.match(fallback, /kit-plan/);
   assert.match(fallback, /kit-plinth/);
-  assert.match(fallback, /晨星计划 · 海燕七号 · 纸舟社 · MG 1\/100/);
+  assert.match(
+    fallback,
+    /晨星计划<\/span><span>海燕七号<\/span><span>纸舟社<\/span><span>MG 1\/100/,
+  );
   assert.doesNotMatch(fallback, /制作进度|制作工艺|kit-work/);
   const photo = display(visitor.MediaDisplay, "blob:demo");
   assert.match(photo, /class="object-photo" src="blob:demo"/);

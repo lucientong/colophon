@@ -4,7 +4,7 @@ import { kitStatuses, kitTechniques, progress, type Variant } from "../shared/me
 import { MediaDisplay as Display } from "./public-media-display.tsx";
 
 function SetTray({ variants, partial }: { variants: Variant[]; partial?: boolean }) {
-  if (!variants.length) return <p>尚未登记套内款式</p>;
+  if (!variants.length) return <p>尚未记录套内款式</p>;
   return (
     <div className="capsule-tray">
       <p>{progress(variants, partial)}</p>

@@ -12,7 +12,7 @@ import {
   publicMedia,
 } from "./public-books.ts";
 import { BookCover, mountedCover, usePublicImage } from "./public-cover.tsx";
-import { MediaDisplay } from "./public-media-display.tsx";
+import { MediaDisplay, MetadataLine } from "./public-media-display.tsx";
 import { ShelfWindow } from "./shelf-window.tsx";
 import "./public-library.css";
 
@@ -132,17 +132,15 @@ function Detail({
             <>
               <MediaDisplay book={{ ...book, media_type: media }} imageUrl={artwork} />
               {book.original_title && <p>{book.original_title}</p>}
-              <p>
-                {[
+              <MetadataLine
+                values={[
                   book.creator,
                   book.publisher_or_label,
                   book.release_year,
                   ...(media === "other" ? [] : [book.region, book.edition_note]),
                   book.language,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
+                ]}
+              />
               {book.has_signed && (
                 <p>亲签　{book.signatures.map((s) => s.signer_name).join("、")}</p>
               )}
@@ -267,12 +265,12 @@ export function PublicLibrary() {
             </button>
           </>
         ) : !books ? (
-          <p role="status">正在读取公开馆藏…</p>
+          <p role="status">正在打开书房…</p>
         ) : (
           <>
             <EmptyStudy />
-            <h1>暂无公开馆藏</h1>
-            <p>馆主还未展出藏品，欢迎改日再来。</p>
+            <h1>书房还在整理中</h1>
+            <p>暂时没有公开内容。</p>
           </>
         )}
       </section>
@@ -286,7 +284,7 @@ export function PublicLibrary() {
     <section className="library">
       <div className="library-heading">
         <div>
-          <h1>{mixed ? "公开馆藏" : "公开书架"}</h1>
+          <h1>{mixed ? "书房一角" : "书架"}</h1>
           <p>
             共 {books.length} {unit}　·　亲签 {books.filter((b) => b.has_signed).length} {unit}
           </p>
@@ -318,10 +316,10 @@ export function PublicLibrary() {
             type="search"
             ref={input}
             autoComplete="off"
-            aria-label={mixed ? "搜索公开馆藏" : "搜索公开藏书"}
+            aria-label={mixed ? "搜索书房" : "搜索公开藏书"}
             placeholder={
               media === "model_kit"
-                ? "名称、机体、等级"
+                ? "名称、机体、套装编号"
                 : mixed && media !== "book"
                   ? "名称、创作者、平台、角色"
                   : "书名、作者、出版社"
@@ -389,7 +387,7 @@ export function PublicLibrary() {
                 changeQuery(query);
               }}
             >
-              {mediaNames[key]}
+              {key === "model_kit" ? "模型 / 积木" : mediaNames[key]}
             </button>
           ))}
         </div>

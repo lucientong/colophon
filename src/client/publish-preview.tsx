@@ -1,11 +1,18 @@
 import { useEffect, useState } from "react";
 import type { Book } from "../shared/books.ts";
-import { kitDisplayStyles, mediaNames, textFields } from "../shared/media.ts";
+import { kitDisplayStyles, mediaLabel, textFields } from "../shared/media.ts";
 import { canPublishSigner, publicBookFields, type Session } from "./books.ts";
 import { checkImages, imageUrl, requestImages } from "./private-images.ts";
 
 export function PublicDetails({ book, signer = false }: { book: Book; signer?: boolean }) {
   const { media_type: media, metadata, ...fields } = publicBookFields(book);
+  const metadataLabels: Record<string, string> = {
+    ...textFields[media],
+    has_obi: "侧标",
+    packaging: "包装",
+    set_number: "套装编号",
+    piece_count: "颗粒数",
+  };
   const labels = {
     title: "书名",
     original_title: "原名",
@@ -28,7 +35,7 @@ export function PublicDetails({ book, signer = false }: { book: Book; signer?: b
     <dl className="public-details">
       <div>
         <dt>类别</dt>
-        <dd>{mediaNames[media]}</dd>
+        <dd>{mediaLabel(media, metadata)}</dd>
       </div>
       {(Object.keys(fields) as (keyof typeof fields)[]).map(
         (key) =>
@@ -47,8 +54,7 @@ export function PublicDetails({ book, signer = false }: { book: Book; signer?: b
               <dd>{kitDisplayStyles[value]}</dd>
             </div>
           );
-        const name =
-          key === "has_obi" ? "侧标" : (textFields[media] as Record<string, string>)[key];
+        const name = metadataLabels[key];
         if (!name || value === "") return null;
         return (
           <div key={key}>

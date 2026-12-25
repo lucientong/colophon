@@ -274,3 +274,16 @@
   color: var(--accent);
   padding-block: 0.45rem;
 }
+
+.scanner fieldset.scan-format {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 15rem;
+}
+.scanner .scan-classify select {
+  min-width: 0;
+}
+.book-editor .scan-consult {
+  font-size: 14px;
+  padding-inline: 0;
+  color: var(--accent);
+}

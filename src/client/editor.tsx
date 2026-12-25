@@ -6,7 +6,17 @@ import {
   bookTextLimits,
   isFormer,
 } from "../shared/books.ts";
-import { type Media, mediaNames, validArtistId } from "../shared/media.ts";
+import {
+  type KitType,
+  kitTypes,
+  type Media,
+  mediaNames,
+  type RecordFormat,
+  recordFormats,
+  validArtistId,
+  validSetNumber,
+} from "../shared/media.ts";
+import { currentFirst, kitNumber } from "../shared/search.ts";
 import { ArtistFields } from "./artist-fields.tsx";
 import { artistIdInput, initialArtist, knownArtists } from "./artists.ts";
 import { barcode, indexBarcodes, type PendingScan } from "./barcodes.ts";
@@ -97,6 +107,13 @@ export function BookEditor({
       : (current ?? { title: "", media_type: scan?.medium, ...scan?.draft });
   if (scan) initial.identifier_value = scan.value;
   const [media, setMedia] = useState<Media>(initial.media_type ?? "book");
+  const [format, setFormat] = useState<RecordFormat>(
+    (selection.mode === "new" ? scan?.recordFormat : undefined) ??
+      (initial.metadata?.format === "cd" ? "cd" : "vinyl"),
+  );
+  const recordFormat = media === "vinyl" ? format : undefined;
+  const [kitType, setKitType] = useState<KitType>(initial.metadata?.kit_type ?? "plastic_model");
+  const lego = media === "model_kit" && kitType === "lego";
   const publishers = useMemo(() => {
     const names = new Set<string>();
     for (const book of books ?? []) {
@@ -126,13 +143,17 @@ export function BookEditor({
   const series = selection.mode === "edit" ? selection.seriesScan?.draft : undefined;
   const [rows, setRows] = useState(initial.metadata?.variants ?? []);
   const [differentCode, setDifferentCode] = useState(false);
-  const [checkedCode, setCheckedCode] = useState<string>();
+  const [checkedCode, setCheckedCode] = useState(barcode(initial.identifier_value)?.key);
+  const [setNumber, setSetNumber] = useState(initial.metadata?.set_number ?? "");
   const copies = useMemo(() => {
-    if (!books || media !== "model_kit" || !checkedCode) return [];
-    return (indexBarcodes(books).get(checkedCode) ?? []).filter(
-      (book) => book.media_type === "model_kit" && book.id !== current?.id,
+    if (!books || media !== "model_kit") return [];
+    const number = lego && setNumber.normalize("NFKC").trim().toLowerCase();
+    const matches = new Set(checkedCode ? indexBarcodes(books).get(checkedCode) : []);
+    if (number) for (const book of books) if (kitNumber(book) === number) matches.add(book);
+    return currentFirst(
+      [...matches].filter((book) => book.media_type === "model_kit" && book.id !== current?.id),
     );
-  }, [books, media, checkedCode, current?.id]);
+  }, [books, media, checkedCode, current?.id, lego, setNumber]);
   const isBook = media === "book";
   const caption = {
     ...labels,
@@ -140,15 +161,15 @@ export function BookEditor({
       title: media === "gacha" ? "系列名称" : "名称",
       creator: media === "vinyl" ? "艺人" : media === "game" ? "开发商" : "创作者",
       publisher_or_label: media === "vinyl" ? "厂牌" : "发行方",
-      identifier_value: media === "model_kit" ? "JAN 码" : "条形码 / 编号",
+      identifier_value: media === "model_kit" && !lego ? "JAN 码" : "条形码 / 编号",
       edition_note: "版本说明",
     }),
   };
   const title =
     selection.mode === "new"
-      ? "登记藏品"
+      ? "添加收藏"
       : selection.mode === "copy"
-        ? "复制登记"
+        ? "复制添加"
         : readOnly
           ? "公开藏品"
           : "编辑藏品";
@@ -246,8 +267,8 @@ export function BookEditor({
           const warning = history
             ? `同码记录 ${copies?.length} 件，其中曾拥有 ${history} 件，确认再收一件`
             : copies?.length
-              ? `已有 ${copies.length} 件同码藏品，确认再收一件`
-              : "确认登记";
+              ? `已经收过 ${copies.length} 件同码藏品，确认再收一件`
+              : "确认添加";
           if (
             !window.confirm(
               `${warning}《${input.title}》？\n${mediaNames[media]} · ${scan.value} · 私密`,
@@ -255,7 +276,7 @@ export function BookEditor({
           )
             return;
         } catch {
-          setError("暂时无法核对最新馆藏，尚未保存，请稍后重试。");
+          setError("暂时无法核对最新收藏，尚未保存，请稍后重试。");
           return;
         }
       }
@@ -271,7 +292,7 @@ export function BookEditor({
         const { error } = await response.json();
         if (scan && error === "scan_replayed") {
           setStale(true);
-          setError("上次扫码已登记，未重复保存。请刷新收藏，核对已有藏品。");
+          setError("上次扫码已添加，未重复保存。请刷新收藏，核对已有藏品。");
           return;
         }
         if (error === "metadata_conflict") {
@@ -294,7 +315,7 @@ export function BookEditor({
         setError("该藏品已被更新或删除。请先核对最新记录。");
         return;
       }
-      if (response.status === 413) return setError("登记内容过长，请缩短款名或备注后重试。");
+      if (response.status === 413) return setError("填写的内容过长，请缩短款名或备注后重试。");
       if (response.status === 400) {
         setError(
           visibility ? "未能更改公开状态，请核对记录。" : "请核对名称、年份及其他录入内容。",
@@ -448,6 +469,12 @@ export function BookEditor({
           if (current && input.aliases === (current.aliases ?? null)) delete input.aliases;
           if (!current) input.media_type = media;
           const metadata = readMetadata(media, fields, rows);
+          if (current && media === "vinyl" && !current.metadata?.format && format === "vinyl")
+            delete metadata.format;
+          if (current && media === "model_kit" && !current.metadata?.kit_type && !lego)
+            delete metadata.kit_type;
+          if (lego && metadata.set_number && !validSetNumber(metadata.set_number))
+            return setError("套装编号请使用英文字母、数字或 - . / _，以字母或数字开头。");
           if (media === "vinyl") {
             const id = artistIdInput(artist.id);
             if (id && !validArtistId(id))
@@ -494,7 +521,7 @@ export function BookEditor({
               {current && `#${current.id.slice(-6)}　`}
               {readOnly
                 ? "已公开，可补图或更新收藏状态。编辑其他资料需先转为私密。"
-                : "私密收藏，仅馆主可见。"}
+                : "私密收藏，仅自己可见。"}
             </p>
             {readOnly && (
               <button
@@ -600,6 +627,7 @@ export function BookEditor({
               ，请核对媒介和版本后保存。
             </p>
           )}
+          {scan && <fieldset disabled={busy || readOnly}>{field("title")}</fieldset>}
           {differentCode && <p role="status">条码已更改，请恢复原条码或重新扫码。</p>}
           {!differentCode &&
             !readOnly &&
@@ -609,7 +637,8 @@ export function BookEditor({
                 media === "vinyl")) ||
               (media === "vinyl" && session.discogs)) && (
               <Lookup
-                key={media + (scan?.key ?? "")}
+                recordFormat={recordFormat}
+                key={media + (recordFormat ?? "") + (scan?.key ?? "")}
                 canQuery={!!scan && ((isBook && scan.kind.startsWith("ISBN")) || media === "vinyl")}
                 isbn={scan?.key ?? ""}
                 session={session}
@@ -618,16 +647,18 @@ export function BookEditor({
                 disabled={busy || stale}
               />
             )}
-          {receiving && <p>已选“已入库”，请核对版本后保存。</p>}
+          {receiving && <p>已选“已拥有”，请核对版本后保存。</p>}
           {selection.mode === "copy" && (
             <p>
               {media === "model_kit"
-                ? "已沿用模型规格和 JAN 码，新盒的进度与工艺请另填。"
+                ? lego
+                  ? "已沿用套装资料，新盒的拼装进度请另填。"
+                  : "已沿用模型规格和 JAN 码，新盒的进度与工艺请另填。"
                 : "沿用版本信息，签名、位置和款式数量请另填。"}
             </p>
           )}
           {media === "model_kit" && selection.mode === "new" && (
-            <p>每盒单独登记。同款多盒可在保存后使用“复制登记”。</p>
+            <p>每盒单独添加。同款多盒可在保存后使用“复制添加”。</p>
           )}
           <fieldset disabled={busy || readOnly}>
             <label>
@@ -647,7 +678,48 @@ export function BookEditor({
                 ))}
               </select>
             </label>
-            {field("title")}
+            {recordFormat && (
+              <label>
+                唱片介质
+                <select
+                  name="record_format"
+                  value={recordFormat}
+                  onChange={(event) => {
+                    completion.reset(event.currentTarget.form);
+                    // A pressing ID cannot be shared between a CD and an LP.
+                    const release = event.currentTarget.form?.elements.namedItem("discogs_id");
+                    if (release instanceof HTMLInputElement) release.value = "";
+                    setFormat(event.currentTarget.value as RecordFormat);
+                  }}
+                >
+                  {Object.entries(recordFormats).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {media === "model_kit" && (
+              <label>
+                模型类型
+                <select
+                  name="kit_type"
+                  value={kitType}
+                  onChange={(event) => {
+                    setKitType(event.currentTarget.value as KitType);
+                    setSetNumber(initial.metadata?.set_number ?? "");
+                  }}
+                >
+                  {Object.entries(kitTypes).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {!scan && field("title")}
             <div className={readOnly ? undefined : "book-pair"}>
               {media === "vinyl" ? (
                 <div key="vinyl">
@@ -702,10 +774,15 @@ export function BookEditor({
                 />
               )}
             <MediaFields
+              kitType={kitType}
+              recordFormat={recordFormat}
+              checkNumber={setSetNumber}
               books={books}
               media={media}
               initial={
-                media === "vinyl" && scan?.lookup && !completion.applied.discogs_id
+                media === "vinyl" &&
+                ((selection.mode === "new" && scan?.lookup && !completion.applied.discogs_id) ||
+                  format !== (initial.metadata?.format === "cd" ? "cd" : "vinyl"))
                   ? { ...initial.metadata, discogs_id: undefined }
                   : initial.metadata
               }
@@ -728,9 +805,9 @@ export function BookEditor({
                         : current
                           ? "另有"
                           : "已有"}{" "}
-                      {copies.length} 盒同码模型
+                      {copies.length} 盒{lego ? "同条码或套装编号的积木" : "同码模型"}
                     </strong>
-                    {current ? "，请核对盒号。" : "，可继续登记另一盒。"}
+                    {current ? "，请核对盒号。" : "，可继续添加另一盒。"}
                     <ul>
                       {copies.map((book) => (
                         <li key={book.id} data-former={isFormer(book.status)}>
@@ -750,7 +827,7 @@ export function BookEditor({
                 placeholder="多个标签用逗号分隔"
               />
             </label>
-            {field("aliases", "多个别名用逗号分隔，仅馆主可见")}
+            {field("aliases", "多个别名用逗号分隔，仅自己可见")}
             <div className="book-pair">
               {field("publisher_or_label")}
               <datalist id="known-publishers">
@@ -846,7 +923,7 @@ export function BookEditor({
                   if (canLeave()) onCopy(current);
                 }}
               >
-                {isFormer(current.status) ? "再收一件" : "复制登记"}
+                {isFormer(current.status) ? "再收一件" : "复制添加"}
               </button>
             )}
             {stale ? (

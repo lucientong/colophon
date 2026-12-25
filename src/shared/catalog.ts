@@ -1,6 +1,6 @@
 import { barcode } from "./barcode.ts";
 import { type BookInput, bookTextLimits } from "./books.ts";
-import { isMedia, metadataFor, record, reusableMetadata } from "./media.ts";
+import { incompatibleKeys, isMedia, metadataFor, record, reusableMetadata } from "./media.ts";
 export type CatalogRow = BookInput & { identifier_value: string };
 export const catalogLimit = 512 * 1024;
 
@@ -47,6 +47,7 @@ function draft(row: unknown): CatalogRow | undefined {
   if (row.metadata !== undefined) {
     const data = metadataFor(row.media_type, row.metadata);
     if (!data || data.build_status !== undefined || data.techniques !== undefined) return;
+    if (incompatibleKeys(row.media_type, data).some((key) => Object.hasOwn(data, key))) return;
     if (data.variants?.some((v) => v.note !== undefined)) return;
     input.metadata = data;
   }

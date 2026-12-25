@@ -259,3 +259,111 @@ test("a loan or disposal preserves model detail without counting the box as back
     assert.equal(isKitBacklog(current), status === "owned");
   }
 });
+
+test("set numbers and barcodes rank the same boxes before the rest of the theme", async () => {
+  const spec = { kit_type: "lego", set_number: "10316", manufacturer: "LEGO", piece_count: 6167 };
+  const first = await create({ metadata: { ...spec, series: "山谷", build_status: "opened" } });
+  const second = await create({
+    identifier_value: null,
+    metadata: { ...spec, build_status: "completed" },
+  });
+  const related = await create({
+    identifier_value: null,
+    metadata: { ...spec, set_number: "10317", series: "山谷" },
+  });
+  const unrelated = await create({ identifier_value: null, metadata: { series: "山谷" } });
+  const search = createBookSearch([unrelated, related, first, second]);
+  for (const query of [kit.identifier_value, "１０３１６"])
+    assert.deepEqual(search(query), [first, second, related]);
+  assert.deepEqual(search("乐高 山谷"), [related, first]);
+  assert.equal(isKitBacklog(first), true);
+  assert.equal(isKitBacklog(second), false);
+  await request(
+    "PATCH",
+    "/batch",
+    { items: [{ id: first.id, revision: 1 }], visibility: "public", confirm_public: true },
+    204,
+  );
+  assert.deepEqual((await visitor("/index")).items[0].metadata, { ...spec, series: "山谷" });
+});
+
+test("only validated subtype specifications are accepted and switching removes stale keys", async () => {
+  for (const invalid of [
+    { kit_type: "unknown" },
+    { kit_type: "lego", set_number: 10316 },
+    { kit_type: "lego", set_number: "private text" },
+    { kit_type: "lego", piece_count: -3 },
+    { kit_type: "lego", piece_count: 1.5 },
+    { kit_type: "lego", piece_count: "20" },
+    { kit_type: "lego", grade: "HG" },
+    { kit_type: "plastic_model", piece_count: 12 },
+  ])
+    await request("POST", "/items", { ...kit, metadata: invalid }, 400);
+  const first = await create();
+  const path = `/items/${first.id}`;
+  const brick = { kit_type: "lego", set_number: "00018-1", piece_count: 300 };
+  await request("PATCH", path, { revision: 1, metadata: brick });
+  const saved = (await (await request("GET", path)).json()).item;
+  assert.deepEqual(saved.metadata, {
+    ...brick,
+    series: display.series,
+    manufacturer: display.manufacturer,
+    build_status: "sealed",
+  });
+  await request("PATCH", path, { revision: 2, metadata: { grade: "RG" } }, 400);
+  await request("PATCH", path, {
+    revision: 2,
+    metadata: { kit_type: "plastic_model", grade: "RG" },
+  });
+  const archive = JSON.parse(
+    String(db.prepare("SELECT extra_metadata FROM items").get()?.extra_metadata),
+  );
+  assert.equal(archive.grade, "RG");
+  assert.equal(archive.piece_count, undefined);
+  assert.equal(archive.set_number, undefined);
+  const second = await create();
+  await request("PATCH", `/items/${second.id}`, {
+    revision: 1,
+    status: "wishlist",
+    metadata: { ...brick, build_status: null },
+  });
+  const pending = (await (await request("GET", `/items/${second.id}`)).json()).item;
+  assert.equal(pending.metadata.techniques, undefined);
+  assert.equal(pending.metadata.build_status, undefined);
+});
+
+test("CDs share album search with records and expose only validated edition details", async () => {
+  const album = { media_type: "vinyl", title: "海风", creator: "潮声" };
+  for (const invalid of [
+    { format: "digital" },
+    { format: "cd", packaging: "private" },
+    { format: "cd", rpm: "33" },
+    { format: "vinyl", packaging: "纸套" },
+  ])
+    await request("POST", "/items", { ...album, metadata: invalid }, 400);
+  const old = await create({ ...album, metadata: { rpm: "33" } });
+  const cd = { format: "cd", packaging: "Jewel Case", has_obi: true };
+  const item = await create({
+    ...album,
+    identifier_value: null,
+    metadata: { ...cd, discogs_id: "881", artist_credit: "私人" },
+  });
+  const search = createBookSearch([item, old]);
+  assert.deepEqual(search(kit.identifier_value), [old, item]);
+  assert.deepEqual(search("海风 CD"), [item]);
+  assert.deepEqual(search("海风 黑胶"), [old]);
+  const path = `/items/${item.id}`;
+  await request("PATCH", path, {
+    revision: 1,
+    visibility: "public",
+    confirm_public: true,
+    publish_signer: false,
+  });
+  assert.deepEqual((await visitor(path)).item.metadata, cd);
+  const legacy = `/items/${old.id}`;
+  await request("PATCH", legacy, { revision: 1, metadata: { format: "cd", packaging: "纸套" } });
+  assert.deepEqual((await (await request("GET", legacy)).json()).item.metadata, {
+    format: "cd",
+    packaging: "纸套",
+  });
+});

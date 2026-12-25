@@ -285,9 +285,9 @@ export function ImageManager(props: Props) {
       <div className="editor-content">
         <strong>《{props.title}》</strong>
         {onReviewGrants && (
-          <p>新增图片仅馆主可见，已有公开内容不变。换图或删除需先将藏品转为私密。</p>
+          <p>新增图片仅自己可见，已有公开内容不变。换图或删除需先将藏品转为私密。</p>
         )}
-        <p>{!onReviewGrants && "图片仅馆主可见。"}只上传压缩图和缩略图，请自行保存原件。</p>
+        <p>{!onReviewGrants && "图片仅自己可见。"}只上传压缩图和缩略图，请自行保存原件。</p>
         <fieldset disabled={busy || stale || !images}>
           <div className="book-pair">
             <label>

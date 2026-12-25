@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { barcode } from "../shared/barcode.ts";
 import type { LookupAttempt, LookupResult } from "../shared/lookup.ts";
-import { isMedia, type Media, mediaNames, record } from "../shared/media.ts";
+import { isMedia, type Media, mediaNames, type RecordFormat, record } from "../shared/media.ts";
 import type { AccessEnv } from "./access.ts";
 import { failureStatus, isbn13 } from "./lookup-source.ts";
 
@@ -68,7 +68,12 @@ export function reference(data: unknown): LookupResult {
   return result("weak", { text, searchEntry, links });
 }
 
-export async function consult(code: string, media: Media, key: string): Promise<LookupResult> {
+export async function consult(
+  code: string,
+  media: Media,
+  key: string,
+  format: RecordFormat = "vinyl",
+): Promise<LookupResult> {
   const signal = AbortSignal.timeout(8000);
   try {
     const response = await fetch(endpoint, {
@@ -77,7 +82,15 @@ export async function consult(code: string, media: Media, key: string): Promise<
       signal,
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({
-        contents: [{ parts: [{ text: `${instruction}\n${mediaNames[media]} ${code}` }] }],
+        contents: [
+          {
+            parts: [
+              {
+                text: `${instruction}\n${media === "vinyl" ? (format === "cd" ? "CD 光盘" : "黑胶") : mediaNames[media]} ${code}`,
+              },
+            ],
+          },
+        ],
         tools: [{ google_search: {} }],
         generationConfig: { maxOutputTokens: 550, thinkingConfig: { thinkingLevel: "minimal" } },
       }),
@@ -104,7 +117,7 @@ gemini.post(
       : null;
     if (
       !record(data) ||
-      Object.keys(data).length !== 2 ||
+      Object.keys(data).length !== (data.media === "vinyl" && data.format === "cd" ? 3 : 2) ||
       typeof data.code !== "string" ||
       !/^\d{13}$/.test(data.code) ||
       barcode(data.code)?.key !== data.code ||
@@ -116,6 +129,6 @@ gemini.post(
     if (!key) return c.json(result("unavailable"));
     if (Date.now() < next) return c.json(result("limited"));
     next = Date.now() + 1100;
-    return c.json(await consult(data.code, data.media, key));
+    return c.json(await consult(data.code, data.media, key, data.format === "cd" ? "cd" : "vinyl"));
   },
 );

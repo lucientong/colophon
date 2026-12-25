@@ -138,3 +138,16 @@ test("reference reuse retains owner-supplied edition evidence but drops per-copy
     assert.deepEqual(local[0]?.metadata, entry.metadata);
   }
 });
+
+test("private catalog reuses CD and building set facts but rejects mixed subtypes", () => {
+  const disc = { ...row, media_type: "vinyl", metadata: { format: "cd", packaging: "纸套" } };
+  const kit = {
+    ...row,
+    media_type: "model_kit",
+    metadata: { kit_type: "lego", set_number: "001", piece_count: 120 },
+  };
+  for (const entry of [disc, kit])
+    assert.deepEqual(referenceRows([entry])[0]?.metadata, entry.metadata);
+  assert.throws(() => catalogRows([{ ...disc, metadata: { ...disc.metadata, rpm: "33" } }]));
+  assert.throws(() => catalogRows([{ ...kit, metadata: { ...kit.metadata, grade: "MG" } }]));
+});
