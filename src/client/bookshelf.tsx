@@ -335,7 +335,7 @@ export default function Bookshelf({
     setLimit(batchSize);
   }
 
-  function saved(book: Book | null, visibility?: Book["visibility"]) {
+  function saved(book: Book | null, visibility?: Book["visibility"], coverSaved?: boolean) {
     const scan = selection?.mode === "edit" ? selection.seriesScan : selection?.scan;
     if (book && scan) {
       const key = scan.key;
@@ -345,7 +345,16 @@ export default function Bookshelf({
     if (!book) announce("已删除这件藏品");
     else if (visibility === "public") announce(`已公开《${book.title}》`);
     else if (visibility === "private") announce(`已将《${book.title}》转为私密`);
-    else announce(`已保存《${book.title}》`);
+    else {
+      const summary =
+        coverSaved === false
+          ? "收藏已保存，封面未确认。请在「管理图片」中核对。"
+          : coverSaved
+            ? "已保存收藏和私密封面"
+            : `已保存《${book.title}》`;
+      if (scanning && selection?.mode === "new" && !scan) setScanReport(summary);
+      announce(summary);
+    }
     refresh();
     window.scrollTo(0, 0);
   }

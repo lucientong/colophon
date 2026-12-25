@@ -476,3 +476,79 @@ test("detail borrows a mounted thumbnail only until full photo access is withdra
   assert.equal(await page.locator("dialog[open]").count(), 0);
   assert.deepEqual(errors, []);
 });
+
+test("CD and LP shells keep their relative size, art and cover action across mobile views", async (t) => {
+  const records = Array.from({ length: 6 }, (_, i) => ({
+    ...items[1],
+    id: `record-${i}`,
+    title: `${i < 2 ? "潮汐" : "林海"} ${i}`,
+    cover_id: i < 2 ? "sample-cover" : null,
+    metadata:
+      i % 2
+        ? { size: "12 inch", has_obi: true, color: "乳白" }
+        : { format: "cd", packaging: "Jewel Case" },
+  }));
+  const pending = Promise.withResolvers();
+  const { page, errors } = await openLibrary(t, 390, records, {
+    detail: async (route, item) => {
+      if (item.id === "record-1") await pending.promise;
+      return route.fulfill({ json: { item: { ...item, signatures: [], images: [] } } });
+    },
+  });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const height = (locator) => locator.evaluate((node) => node.offsetHeight);
+  function checkRatio(cd, lp) {
+    assert.ok(cd / lp >= 0.65 && cd / lp <= 0.75, `CD ${cd}px vs LP ${lp}px`);
+  }
+  let original;
+  for (const [mode, selector] of [
+    ["书房", ".study-shelves"],
+    ["目录", ".catalog-window"],
+    ["书房", ".study-shelves"],
+  ]) {
+    await button(mode).click();
+    const tiles = page.locator(selector);
+    const cd = tiles.locator(".record-front[data-cd]").first();
+    const vinyl = tiles.locator(".record-front:not([data-cd])").first();
+    await vinyl.locator("img").waitFor();
+    const art = cd.locator("img");
+    assert.equal(await art.evaluate((node) => getComputedStyle(node).objectFit), "cover");
+    const src = await art.getAttribute("src");
+    original ??= src;
+    assert.equal(src, original);
+    assert.equal(await vinyl.locator(".record-obi").count(), 0);
+    checkRatio(await height(cd), await height(vinyl));
+  }
+  const dialog = page.locator("dialog[open]");
+  const jacket = dialog.locator(".record-jacket");
+  const zoom = button("查看封面");
+  await page.locator(".record-front").nth(1).click();
+  await zoom.waitFor();
+  assert.ok(await zoom.isDisabled());
+  pending.resolve();
+  await dialog.locator("button:enabled").filter({ hasText: "查看封面" }).waitFor();
+  await dialog.locator('.record-disc[data-color="white"]').waitFor();
+  assert.match(await dialog.innerText(), /有侧标/);
+  assert.equal(await dialog.locator(".record-obi").count(), 0);
+  const lp = await height(jacket);
+  await button("抽出唱片").click();
+  const lpOpen = await height(jacket);
+  await button("关闭详情").click();
+  await page.locator(".record-front").first().click();
+  await dialog.locator(".record-front img").waitFor();
+  checkRatio(await height(jacket), lp);
+  await button("抽出唱片").click();
+  checkRatio(await height(jacket), lpOpen);
+  await button("关闭详情").click();
+  const desk = await openLibrary(t, 390, records.slice(0, 2));
+  const cdHeight = await height(
+    desk.page.locator('.study-volume[data-side="0"] .record-front[data-cd="jewel"]'),
+  );
+  await desk.page.getByRole("button", { name: "下一件" }).click();
+  checkRatio(
+    cdHeight,
+    await height(desk.page.locator('.study-volume[data-side="0"] .record-front:not([data-cd])')),
+  );
+  assert.deepEqual(desk.errors, []);
+  assert.deepEqual(errors, []);
+});

@@ -66,7 +66,7 @@ function Detail({
     return () => controller.abort();
   }, [id, withdrawn, failed]);
 
-  const full = usePublicImage(book?.cover_id, undefined, photoWithdrawn);
+  const full = usePublicImage(book?.cover_id, photoWithdrawn);
   const imageUrl = full?.url;
   // Drop the borrowed tile immediately if the detail no longer grants this cover.
   const artwork =
@@ -99,8 +99,8 @@ function Detail({
           media === "book" ? "edition-close detail-actions" : "detail-actions public-close"
         }
       >
-        {imageUrl && (
-          <button type="button" onClick={() => setShowCover(!showCover)}>
+        {!failed && (book ? book.cover_id : item.cover_id) && (!full || imageUrl) && (
+          <button type="button" disabled={!imageUrl} onClick={() => setShowCover(!showCover)}>
             {media === "book" && showCover ? "返回书页" : "查看封面"}
           </button>
         )}

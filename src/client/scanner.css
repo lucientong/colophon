@@ -194,7 +194,8 @@
   margin-bottom: 0.65rem;
 }
 .book-editor.scanner .scan-lock button {
-  font-size: 14px;
+  font-size: clamp(12px, 3.4vw, 14px);
+  white-space: nowrap;
   min-height: 40px;
   padding: 0.25rem 0;
   border: 1px solid var(--rule);

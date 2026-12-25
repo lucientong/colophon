@@ -218,7 +218,7 @@ test("vinyl identification and manual catalog review", async (suite) => {
       assert.equal(await input("release_year").inputValue(), "");
       if (process.env.VINYL_PREVIEW)
         await page.screenshot({ path: `${process.env.VINYL_PREVIEW}/vinyl-match.png` });
-      await click("保存藏品");
+      await click("保存收藏");
       await page.getByText("待核对 · 0").waitFor();
       const saved = db
         .prepare("SELECT creator,extra_metadata FROM items WHERE identifier_value=?")

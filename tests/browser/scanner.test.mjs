@@ -195,11 +195,11 @@ test("opt-in ISBN lookup only fills blanks and rechecks duplicates before privat
     if (prompts.length === 1) await dialog.dismiss();
     else await dialog.accept();
   });
-  await button("保存藏品").click();
+  await button("保存收藏").click();
   await page.locator('.book-editor button[type="submit"]:enabled').waitFor();
   assert.match(prompts[0], /已经收过 1 件同码藏品/);
   assert.deepEqual(writes, []);
-  await button("保存藏品").click();
+  await button("保存收藏").click();
   await page.getByText("待核对 · 0").waitFor();
   assert.equal(writes.length, 1);
   assert.equal(writes[0].identifier_value, "9780804429573");
@@ -298,13 +298,13 @@ test("direct scan waits for a camera click and reuses the queued UUID after a lo
   await page.getByLabel("藏品类别").selectOption("book");
   await button("核对后添加").click();
   await page.locator('[name="title"]').fill("纸星");
-  await button("保存藏品").click();
+  await button("保存收藏").click();
   await page.getByText(/未能确认写入结果/).waitFor();
   await button("刷新收藏").click();
   await button("再收一件").click();
-  await button("保存藏品").click();
+  await button("保存收藏").click();
   await page.getByText(/上次扫码已添加，未重复保存/).waitFor();
-  assert.equal(await button("保存藏品").count(), 0);
+  assert.equal(await button("保存收藏").count(), 0);
   assert.equal(items.length, 2);
   assert.match(keys[0], /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
   assert.equal(keys[1], keys[0]);
@@ -312,13 +312,13 @@ test("direct scan waits for a camera click and reuses the queued UUID after a lo
   await button("移除").click();
   await scan("96385074");
   await button("再收一件").click();
-  await button("保存藏品").click();
+  await button("保存收藏").click();
   await page.getByText("待核对 · 0").waitFor();
   assert.ok(keys[2] && keys[2] !== keys[0]);
   await button("关闭").click();
   await button("添加收藏").click();
   await page.locator('[name="title"]').fill("手输藏品");
-  await button("保存藏品").click();
+  await button("保存收藏").click();
   await page.getByText("已保存《手输藏品》").waitFor();
   assert.equal(keys.length, 4);
   assert.equal(keys[3], undefined);
@@ -367,7 +367,7 @@ test("JAN checks show each kit's progress locally and allow another box", async 
   await field.blur();
   assert.deepEqual(reads, []);
   assert.deepEqual(lookups, []);
-  await button("保存藏品").click();
+  await button("保存收藏").click();
   await page.locator(".book-editor:not(.scanner)").waitFor({ state: "hidden" });
   assert.equal(writes.length, 1);
   assert.equal(writes[0].identifier_value, jan);
@@ -509,7 +509,7 @@ test("a local list enriches matching scans only and requires per-item confirmati
   assert.equal(await page.getByLabel("已收 晚风").isChecked(), true);
   assert.deepEqual(writes, []);
   page.on("dialog", (dialog) => dialog.accept());
-  await button("保存藏品").click();
+  await button("保存收藏").click();
   await page.getByText("待核对 · 0").waitFor();
   assert.equal(writes.length, 1);
   assert.equal(writes[0].visibility, undefined);
@@ -557,7 +557,7 @@ test("a vinyl name preference stays editable and never replaces a manually enter
   await button("查询黑胶").waitFor();
   assert.equal(await name.inputValue(), "手动名称");
   page.on("dialog", (d) => d.accept());
-  await button("保存藏品").click();
+  await button("保存收藏").click();
   await page.getByText("待核对 · 0").waitFor();
   assert.equal(writes[0].creator, "手动名称");
   assert.equal(writes[0].metadata.artist_credit, "NIGHT JAR");
@@ -644,7 +644,7 @@ test("private catalog opt-in restores only a preference and reuses a series acro
   await button("核对后添加").click();
   await page.getByText("常规 0/1 · 隐藏 0/0 · 合计 0 件").waitFor();
   await page.getByLabel("已收 春风").check();
-  await button("保存藏品").click();
+  await button("保存收藏").click();
   await page.getByText("待核对 · 0").waitFor();
   await scan(row.identifier_value);
   await button("更新已收款式").click();
@@ -950,6 +950,7 @@ test("touch layout keeps camera, album, entry and compact media in the first vie
     assert.equal(await input.evaluate((el) => document.activeElement === el), false);
     const lock = await page.locator(".scan-lock").boundingBox();
     assert.ok(lock.height <= 100);
+    assert.ok(await button("拼装模型 / 积木").evaluate((el) => el.scrollWidth <= el.clientWidth));
     for (const item of [button("开启相机"), button("从相册识码"), input]) {
       const b = await item.boundingBox();
       assert.ok(b.y >= box.y && b.y + b.height <= lock.y && b.y + b.height <= box.y + box.height);
