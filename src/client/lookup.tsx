@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import type { LookupResult, LookupSource } from "../shared/lookup.ts";
+import type { LookupCandidate, LookupResult, LookupSource } from "../shared/lookup.ts";
 import type { Media } from "../shared/media.ts";
 import { barcode } from "./barcodes.ts";
 import type { Session } from "./books.ts";
+import { JapanVinyl } from "./japan-vinyl.tsx";
 import { type Completion, fieldName } from "./lookup-fields.tsx";
 import { SearchEntry } from "./search-entry.tsx";
 
@@ -87,7 +88,7 @@ export async function requestGemini(
 }
 
 async function query(
-  endpoint: "gemini" | "product" | "lookup",
+  endpoint: "gemini" | "product" | "lookup" | "discogs",
   body: object,
   allowed: readonly LookupSource[],
   session: Session,
@@ -147,6 +148,153 @@ export function sourceLink(source: LookupSource, url: string | undefined, isbn: 
     return url;
 }
 
+function CatalogLookup({
+  session,
+  onExpire,
+  completion,
+  disabled,
+}: {
+  session: Session;
+  onExpire: () => void;
+  completion: Completion;
+  disabled: boolean;
+}) {
+  const [catalog, setCatalog] = useState("");
+  const [message, setMessage] = useState("");
+  const [rows, setRows] = useState<LookupCandidate[]>([]);
+  const [pending, setPending] = useState(false);
+  const request = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => request.current?.abort(), []);
+  const exact =
+    completion.rows?.some((row) => !row.weak) ||
+    Object.values(completion.applied).some((field) => !field.weak);
+  const borrowed = Object.values(completion.applied).some((field) => field.weak);
+
+  function clear() {
+    request.current?.abort();
+    setRows([]);
+    setPending(false);
+    setMessage("");
+  }
+
+  async function search() {
+    if (disabled || pending || session.signal.aborted) return;
+    const value = catalog.normalize("NFKC").trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9 ./_-]{1,63}$/.test(value) || !/\d/.test(value))
+      return setMessage("请核对唱片编号，须含数字，可用英文、空格和 . / - _");
+    clear();
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(true);
+    try {
+      const data = await query(
+        "discogs",
+        { catalog: value },
+        ["Discogs"],
+        session,
+        controller.signal,
+        onExpire,
+      );
+      if (controller.signal.aborted || session.signal.aborted) return;
+      const choices = "choices" in data ? data.choices.filter((row) => row.weak) : [];
+      setRows(choices);
+      if (!choices.length)
+        setMessage(
+          data.attempts?.some((a) => a.status !== "missing")
+            ? `${lookupNote(data)}，请稍后重试。`
+            : "未找到这个盘号，请核对唱片侧标或封套。",
+        );
+    } catch {
+      if (!controller.signal.aborted && !session.signal.aborted)
+        setMessage("暂时无法查询盘号，请稍后重试。");
+    } finally {
+      if (!controller.signal.aborted) setPending(false);
+    }
+  }
+
+  return (
+    <details
+      className="lookup-catalog"
+      onToggle={(e) => {
+        if (!e.currentTarget.open) clear();
+      }}
+    >
+      <summary>按唱片编号查 Discogs</summary>
+      <p>仅发送你输入的盘号。不同版次可能共用盘号，请对照封套核对。</p>
+      <div className="lookup-catalog-entry">
+        <input
+          type="text"
+          aria-label="唱片编号"
+          maxLength={64}
+          value={catalog}
+          disabled={disabled}
+          placeholder="如 ABCD-012"
+          autoCapitalize="characters"
+          onChange={(e) => {
+            e.stopPropagation();
+            clear();
+            setCatalog(e.currentTarget.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void search();
+            }
+          }}
+        />
+        <button
+          type="button"
+          disabled={pending || disabled || !catalog.trim()}
+          onClick={() => void search()}
+        >
+          {pending ? "查询中…" : "查盘号"}
+        </button>
+      </div>
+      <p role="status">
+        {message ||
+          (!!rows.length &&
+            (exact
+              ? "已有同码资料，以下版本仅供对照。"
+              : borrowed
+                ? "已借用资料。如需换版，请先撤销补全。"
+                : "无同码证据，仅可借用名称、艺人和厂牌的空白项。"))}
+      </p>
+      {rows.map((row) => {
+        const link = sourceLink("Discogs", row.sourceUrl, "");
+        return (
+          <div className="catalog-edition" key={JSON.stringify(row)}>
+            <strong>{row.title}</strong>
+            <p>{[row.creator, row.publisher_or_label].filter(Boolean).join(" · ")}</p>
+            <p>{[row.release_year, row.region, row.edition_note].filter(Boolean).join(" · ")}</p>
+            <div className="lookup-actions">
+              {link && (
+                <a href={link} target="_blank" rel="noreferrer noopener">
+                  发行详情 ↗
+                </a>
+              )}
+              {!exact && !borrowed && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={(e) => {
+                    const form = e.currentTarget.form;
+                    if (form)
+                      setMessage(
+                        completion.borrow(form, row) ? "" : "已保留现有填写，没有可借用的空白项。",
+                      );
+                  }}
+                >
+                  借用资料
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </details>
+  );
+}
+
 export function Lookup({
   isbn,
   session,
@@ -165,6 +313,7 @@ export function Lookup({
   const { media, rows, result, open, applied, undo, choose } = completion;
   const count = Object.keys(applied).length;
   const vinyl = media === "vinyl";
+  const borrowed = vinyl && Object.values(applied).some((field) => field.weak);
   const [multi, setMulti] = useState(false);
   const [google, setGoogle] = useState(false);
   const mode: Mode = vinyl
@@ -193,7 +342,7 @@ export function Lookup({
   }
 
   async function lookup(form: HTMLFormElement | null) {
-    if (!form || loading || disabled || session.signal.aborted) return;
+    if (!form || loading || disabled || borrowed || session.signal.aborted) return;
     if (!matches(form)) return setMessage("条码已更改，请重新扫码查询。");
     const controller = new AbortController();
     request.current = controller;
@@ -224,7 +373,8 @@ export function Lookup({
 
   return (
     <div className="scan-lookup">
-      {canQuery && !hideQuery && (
+      {canQuery && borrowed && <p>撤销借用的资料后，可重新查询条码。</p>}
+      {canQuery && !borrowed && !hideQuery && (
         <div className="lookup-query">
           <p>
             查询会将{vinyl ? "条码" : " ISBN"} {isbn} 发送给 {sourcesFor(mode, session).join("、")}
@@ -269,6 +419,17 @@ export function Lookup({
         </div>
       )}
       {vinyl && !session.discogs && <DiscogsLink code={isbn} />}
+      {vinyl && session.discogs && (
+        <CatalogLookup
+          session={session}
+          onExpire={onExpire}
+          completion={completion}
+          disabled={loading || disabled}
+        />
+      )}
+      {vinyl && isbn && (
+        <JapanVinyl key={isbn} code={isbn} completion={completion} disabled={disabled || loading} />
+      )}
       {result?.guidance && <SearchEntry result={result} />}
       {count > 0 && (
         <div className="lookup-applied">
@@ -318,7 +479,7 @@ export function Lookup({
           ))}
         </section>
       )}
-      {canQuery && hideQuery && (
+      {canQuery && !borrowed && hideQuery && (
         <button className="lookup-more" type="button" onClick={() => setHideQuery(false)}>
           重新查询
         </button>

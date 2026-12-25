@@ -1330,3 +1330,86 @@ test("reviewing an early result stops late sources from overwriting manual edits
   assert.equal(await title.inputValue(), "自定书名");
   assert.deepEqual(writes, []);
 });
+
+test("Japanese store text stays local, needs exact JAN and confirmation, and never overwrites manual edits", async (t) => {
+  const { page, scan, button, writes, lookups } = await open(t, 390, { discogs: true });
+  await page.locator(".scan-lock").getByRole("button", { name: "黑胶", exact: true }).click();
+  const jan = "4901234567894";
+  await scan(jan);
+  await button("核对登记").click();
+  const input = (name) => page.locator(`[name="${name}"]`);
+  await input("creator").fill("海边的歌者");
+  await page.getByText("从日本唱片店页面补全", { exact: true }).click();
+  const paste = page.getByLabel("日版商品页文字");
+  const data =
+    "海与灯塔\nThe Sea\nレーベル 潮音\nフォーマット LP(レコード)\n規格番号 SE-1\n発売日 2025年02月01日\nEAN ";
+  await paste.fill(`${data}4901234567895`);
+  await page.getByText(/未识别出唯一同码/).waitFor();
+  await paste.fill(data + jan);
+  const accept = button("核对无误，补全空白项");
+  await accept.waitFor();
+  assert.equal(await input("title").inputValue(), "");
+  if (process.env.VINYL_PREVIEW)
+    await page.screenshot({ path: `${process.env.VINYL_PREVIEW}/vinyl-japan.png` });
+  await accept.click();
+  assert.equal(await input("title").inputValue(), "海与灯塔");
+  assert.equal(await input("creator").inputValue(), "海边的歌者");
+  assert.equal(await input("publisher_or_label").inputValue(), "潮音");
+  for (const field of ["discogs_id", "edition_note", "release_year"])
+    assert.equal(await input(field).inputValue(), "");
+  await button("2025 · 日版资料").click();
+  assert.equal(await input("release_year").inputValue(), "2025");
+  await input("identifier_value").fill("4006381333931");
+  assert.equal(await input("creator").inputValue(), "海边的歌者");
+  assert.equal(await input("title").inputValue(), "");
+  assert.equal(await input("release_year").inputValue(), "");
+  assert.deepEqual(writes, []);
+  assert.deepEqual(lookups, []);
+});
+
+test("confirmed vinyl quick save uses the displayed preferred artist and both Discogs IDs", async (t) => {
+  const artist_id = "discogs:73";
+  const { page, scan, button, writes } = await open(t, 390, {
+    discogs: true,
+    initial: [
+      {
+        ...copy,
+        media_type: "vinyl",
+        creator: "海风",
+        metadata: { artist_credit: "Sea Breeze", artist_id },
+      },
+    ],
+  });
+  await page.route("**/api/admin/scan/lookup", (route) => {
+    const source = route.request().postDataJSON().sources[0];
+    const matched = source === "Discogs";
+    return route.fulfill({
+      json: {
+        source,
+        attempts: [{ source, status: matched ? "matched" : "missing" }],
+        candidate: matched
+          ? {
+              title: "岛屿",
+              creator: "Sea Breeze",
+              publisher_or_label: "微光",
+              artist_id,
+              discogs_id: "82",
+              sourceUrl: "https://www.discogs.com/release/82",
+            }
+          : null,
+      },
+    });
+  });
+  await page.locator(".scan-mode select").selectOption("records");
+  await scan("4006381333931");
+  await page.getByText(/海风 · 微光/).waitFor();
+  page.once("dialog", (d) => d.accept());
+  await button("确认入库").click();
+  await page.getByText("待核对 · 0").waitFor();
+  assert.equal(writes[0].creator, "海风");
+  assert.deepEqual(writes[0].metadata, {
+    artist_id,
+    discogs_id: "82",
+    artist_credit: "Sea Breeze",
+  });
+});
