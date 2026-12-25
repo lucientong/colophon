@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { LookupResult } from "../shared/lookup.ts";
+import type { LookupCandidate, LookupResult } from "../shared/lookup.ts";
 import type { Media } from "../shared/media.ts";
 import { type Artist, initialArtist } from "./artists.ts";
 import type { PendingScan } from "./barcodes.ts";
@@ -19,6 +19,7 @@ export function fieldName(media: Media, key: LookupKey) {
     release_year: media === "book" ? "出版年" : "发行年份",
     edition_note: media === "book" ? "版次说明" : "版本说明",
     region: "发行地区",
+    discogs_id: "Discogs 发行 ID",
   };
   return names[key];
 }
@@ -37,13 +38,21 @@ export function useCompletion(
     if (!scan?.draft || !review) return {};
     if (!scan.chosen) return review.fill;
     const selected: Fill = {};
+    const draft = scan.draft;
     for (const [key, options] of review.fields) {
-      const choice = options.find(
-        (opt) =>
+      const choice = options.find((opt) => {
+        const value =
+          key === "discogs_id"
+            ? draft.metadata?.discogs_id
+            : key === "creator"
+              ? draft.metadata?.artist_credit || draft.creator
+              : draft[key];
+        return (
           !opt.weak &&
-          opt.value === String(scan.draft?.[key] ?? "") &&
-          opt.sources.some((s) => s === scan.source),
-      );
+          opt.value === String(value ?? "") &&
+          opt.sources.some((s) => s === scan.source)
+        );
+      });
       if (choice) selected[key] = choice;
     }
     return selected;
@@ -120,6 +129,18 @@ export function useCompletion(
     return fill(form, suggestions);
   }
 
+  // A catalog number can span multiple pressings. Only borrow descriptive
+  // fields on an explicit choice. Never infer the release, date, region or IDs.
+  function borrow(form: HTMLFormElement, candidate: LookupCandidate) {
+    const suggestions: Fill = {};
+    for (const key of ["title", "creator", "publisher_or_label"] as const) {
+      const value = candidate[key];
+      if (value && !skipped.includes(key))
+        suggestions[key] = { value, sources: ["Discogs"], weak: true };
+    }
+    return fill(form, suggestions);
+  }
+
   function undo(form: HTMLFormElement | null, name?: LookupKey) {
     if (!form) return;
     for (const key of lookupKeys) {
@@ -180,6 +201,7 @@ export function useCompletion(
     open,
     edited,
     receive,
+    borrow,
     undo,
     reset,
     badge,

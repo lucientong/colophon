@@ -103,3 +103,36 @@
   max-width: 100%;
   overflow-x: auto;
 }
+
+.lookup-catalog {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.lookup-catalog summary {
+  cursor: pointer;
+  color: var(--accent);
+  padding-block: 0.65rem;
+}
+.lookup-catalog p {
+  margin-block: 0.35rem;
+}
+.lookup-catalog-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.7rem;
+  margin-block: 0.7rem;
+}
+.lookup-catalog [role="status"] {
+  color: light-dark(#8b5608, #ffcc7a);
+}
+.catalog-edition {
+  border-top: 1px solid var(--rule);
+  padding-top: 0.65rem;
+}
+.catalog-edition .lookup-actions {
+  justify-content: space-between;
+}
+.catalog-edition a {
+  padding-block: 0.65rem;
+  color: var(--soft);
+}

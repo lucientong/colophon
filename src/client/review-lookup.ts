@@ -9,6 +9,7 @@ export const lookupKeys = [
   "release_year",
   "region",
   "edition_note",
+  "discogs_id",
 ] as const;
 export type LookupKey = (typeof lookupKeys)[number];
 export type FieldOption = {
@@ -36,7 +37,12 @@ export function reviewLookup(media: Media, result: LookupResult) {
     if (media === "book")
       return source === "Open Library" || source === "Google Books" || source === "Wikidata";
     if (media === "vinyl")
-      return source === "MusicBrainz" || source === "Wikidata" || source === "Discogs";
+      return (
+        source === "MusicBrainz" ||
+        source === "Wikidata" ||
+        source === "Discogs" ||
+        source === "日版资料"
+      );
     return source === "UPCitemdb";
   });
   const exact = rows.filter((row) => !row.weak);
@@ -61,6 +67,15 @@ export function reviewLookup(media: Media, result: LookupResult) {
   for (const key of lookupKeys) {
     const groups = new Map<string, FieldOption>();
     for (const row of rows) {
+      if (
+        key === "discogs_id" &&
+        (media !== "vinyl" ||
+          row.source !== "Discogs" ||
+          row.weak ||
+          !/^[1-9]\d{0,14}$/.test(row.discogs_id ?? "") ||
+          row.sourceUrl !== `https://www.discogs.com/release/${row.discogs_id}`)
+      )
+        continue;
       const value = String(row[key] ?? "").trim();
       if (!value) continue;
       const artistId = key === "creator" && media === "vinyl" ? row.artist_id : undefined;
@@ -70,7 +85,9 @@ export function reviewLookup(media: Media, result: LookupResult) {
         groups.set(id, { value, sources: [row.source], weak: !!row.weak, artistId });
       } else {
         if (!option.sources.includes(row.source)) option.sources.push(row.source);
-        if (option.artistId !== artistId) delete option.artistId;
+        if (artistConflict) delete option.artistId;
+        else if (artistId && (!option.artistId || artistId.startsWith("discogs:")))
+          option.artistId = artistId;
       }
     }
     if (!groups.size) continue;
@@ -85,14 +102,23 @@ export function reviewLookup(media: Media, result: LookupResult) {
         const value = String(row[key] ?? "").trim();
         return value === first.value || (!value && compatible && !artistConflict);
       });
-    if (!first || physical || ambiguous || !common || (product && key !== "title")) {
+    if (
+      !first ||
+      physical ||
+      ambiguous ||
+      !common ||
+      (key === "discogs_id" && (!compatible || artistConflict)) ||
+      (product && key !== "title")
+    ) {
       pending = true;
       continue;
     }
     fill[key] = first;
-    if (key === "release_year") draft.release_year = Number(first.value);
+    if (key === "discogs_id") draft.metadata = { ...draft.metadata, discogs_id: first.value };
+    else if (key === "release_year") draft.release_year = Number(first.value);
     else draft[key] = first.value;
-    if (first.artistId) draft.metadata = { artist_id: first.artistId };
+    if (first.artistId && !artistConflict)
+      draft.metadata = { ...draft.metadata, artist_id: first.artistId };
   }
   pending ||= !draft.title || !draft.creator;
   return { draft, pending, batchSafe: !pending, fields, rows, fill };

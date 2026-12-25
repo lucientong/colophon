@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Book, isFormer } from "../shared/books.ts";
 import { type Media, mediaNames, progress } from "../shared/media.ts";
+import { initialArtist, knownArtists } from "./artists.ts";
 import { barcode, indexBarcodes, type PendingScan, scanId } from "./barcodes.ts";
 import { copyStatus, type Session } from "./books.ts";
 import { Camera } from "./camera.tsx";
@@ -62,11 +63,40 @@ export function Scanner({
   setLibrary,
   session,
   onExpire,
-  pending: queue,
+  pending,
   setPending: setQueue,
   leave,
 }: Props) {
   const { signal } = session;
+  const artists = useMemo(() => knownArtists(books), [books]);
+  // Use the same owner preference for the visible queue, confirmation, and save.
+  const queue = useMemo(
+    () =>
+      pending.map((entry) => {
+        const draft = entry.draft;
+        if (
+          !entry.lookup ||
+          draft?.media_type !== "vinyl" ||
+          !draft.creator ||
+          !draft.metadata?.artist_id
+        )
+          return entry;
+        const artist = initialArtist(artists, draft, true);
+        return {
+          ...entry,
+          draft: {
+            ...draft,
+            creator: artist.name,
+            metadata: {
+              ...draft.metadata,
+              artist_credit: artist.credit,
+              ...(artist.aliases ? { artist_aliases: artist.aliases } : {}),
+            },
+          },
+        };
+      }),
+    [pending, artists],
+  );
   const {
     waiting,
     change: switchMode,
@@ -710,15 +740,19 @@ export function Scanner({
                     <span className={allowed ? "scan-green" : failed || draft ? "scan-amber" : ""}>
                       {allowed
                         ? "同码 · 待确认"
-                        : failed
-                          ? "查询未完成"
-                          : draft
-                            ? "待核对"
-                            : code.medium
-                              ? mediaNames[code.medium]
-                              : code.kind.startsWith("ISBN")
-                                ? "ISBN · 请核对载体"
-                                : "请核对媒介"}
+                        : draft?.title
+                          ? "待核对"
+                          : code.lookup?.guidance
+                            ? "有参考资料"
+                            : failed
+                              ? "查询未完成"
+                              : draft
+                                ? "待核对"
+                                : code.medium
+                                  ? mediaNames[code.medium]
+                                  : code.kind.startsWith("ISBN")
+                                    ? "ISBN · 请核对载体"
+                                    : "请核对媒介"}
                     </span>
                     <button
                       type="button"

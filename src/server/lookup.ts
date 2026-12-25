@@ -9,7 +9,7 @@ import type {
 } from "../shared/lookup.ts";
 import { record, validArtistId } from "../shared/media.ts";
 import type { AccessEnv } from "./access.ts";
-import { queryDiscogs } from "./discogs.ts";
+import { catalogNumber, queryDiscogs, queryDiscogsCatalog } from "./discogs.ts";
 import { queryGoogleBooks } from "./google-books.ts";
 import { failureStatus, fetchCatalog, isbn13, plain, vinylCode } from "./lookup-source.ts";
 import { queryWikidata } from "./wikidata.ts";
@@ -177,7 +177,7 @@ async function attempt(
   }
 }
 
-type CatalogSource = Exclude<LookupSource, "UPCitemdb" | "Gemini">;
+type CatalogSource = Exclude<LookupSource, "UPCitemdb" | "Gemini" | "日版资料">;
 
 // A retry is always an explicit subset. Existing clients never send a code to a new provider.
 function selectedSources(
@@ -237,6 +237,30 @@ async function multiLookup(
     return { candidate: null, source, choices, attempts };
   return { candidate, source, attempts };
 }
+
+// Separate from barcode lookup: a catalog number is sent only on an explicit
+// search, never during an automatic scan or retry. No result proves a GTIN.
+lookup.post(
+  "/scan/discogs",
+  bodyLimit({
+    maxSize: 512,
+    onError: (c) => c.json({ error: "invalid_input" }, 413),
+  }),
+  async (c) => {
+    const body = /^application\/json(?:;|$)/i.test(c.req.header("Content-Type") ?? "")
+      ? await c.req.json<unknown>().catch(() => null)
+      : null;
+    const catalog = record(body) && Object.keys(body).length === 1 && catalogNumber(body.catalog);
+    const token = c.env?.DISCOGS_TOKEN?.trim();
+    if (!catalog || !token) return c.json({ error: "invalid_input" }, 400);
+    const result = await attempt("discogs", "Discogs", () => queryDiscogsCatalog(catalog, token));
+    return c.json({
+      candidate: null,
+      attempts: [result.attempt],
+      ...(result.choices.length ? { source: "Discogs", choices: result.choices } : {}),
+    });
+  },
+);
 
 lookup.post(
   "/scan/lookup",

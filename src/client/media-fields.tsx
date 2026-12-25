@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 import type { Book } from "../shared/books.ts";
 import {
   kitDisplayStyles,
@@ -32,6 +32,7 @@ export function MediaFields({
   media,
   books,
   initial,
+  releaseBadge,
   owned,
   rows,
   update,
@@ -39,6 +40,7 @@ export function MediaFields({
   media: Media;
   books?: Book[];
   initial?: Metadata;
+  releaseBadge?: ReactNode;
   owned: boolean;
   rows: Variant[];
   update: (rows: Variant[]) => void;
@@ -69,28 +71,31 @@ export function MediaFields({
       {Object.keys(textFields[media]).length > 0 && (
         <div className="book-pair" key={media}>
           {Object.entries(textFields[media]).map(([key, label]) => (
-            <label key={key}>
-              {label}
-              <input
-                name={key}
-                list={
-                  key === "grade"
-                    ? "kit-grades"
-                    : suggestions.some((s) => s.key === key)
-                      ? `known-${key}`
-                      : undefined
-                }
-                maxLength={200}
-                defaultValue={initial?.[key as TextKey] ?? ""}
-              />
-              {key === "grade" && (
-                <datalist id="kit-grades">
-                  {["EG", "HG", "RG", "MG", "MGEX", "PG", "SD"].map((grade) => (
-                    <option key={grade} value={grade} />
-                  ))}
-                </datalist>
-              )}
-            </label>
+            <div key={key}>
+              <label>
+                {label}
+                <input
+                  name={key}
+                  list={
+                    key === "grade"
+                      ? "kit-grades"
+                      : suggestions.some((s) => s.key === key)
+                        ? `known-${key}`
+                        : undefined
+                  }
+                  maxLength={200}
+                  defaultValue={initial?.[key as TextKey] ?? ""}
+                />
+                {key === "grade" && (
+                  <datalist id="kit-grades">
+                    {["EG", "HG", "RG", "MG", "MGEX", "PG", "SD"].map((grade) => (
+                      <option key={grade} value={grade} />
+                    ))}
+                  </datalist>
+                )}
+              </label>
+              {key === "discogs_id" && releaseBadge}
+            </div>
           ))}
           {media === "vinyl" && (
             <label className="media-check">

@@ -18,8 +18,15 @@ export function medium(mode: Mode) {
 export function suggestion(media: Media, candidate: LookupCandidate) {
   return {
     media_type: media,
-    ...(media === "vinyl" && candidate.artist_id
-      ? { metadata: { artist_id: candidate.artist_id } }
+    ...(media === "vinyl" && !candidate.weak && (candidate.artist_id || candidate.discogs_id)
+      ? {
+          metadata: {
+            ...(candidate.artist_id ? { artist_id: candidate.artist_id } : {}),
+            ...(candidate.source === "Discogs" && candidate.discogs_id
+              ? { discogs_id: candidate.discogs_id }
+              : {}),
+          },
+        }
       : {}),
     title: candidate.title,
     creator: candidate.creator,

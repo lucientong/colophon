@@ -32,6 +32,7 @@ test("Discogs requires an explicit vinyl source and configured token, accepts on
   const fetcher = mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
     const target = new URL(url);
     assert.equal(target.hostname, "api.discogs.com");
+    if (target.pathname === "/releases/1111") return new Response(null, { status: 503 });
     assert.equal(target.searchParams.get("barcode"), code);
     assert.equal(target.searchParams.get("type"), "release");
     assert.equal(target.searchParams.has("token"), false);
@@ -60,6 +61,7 @@ test("Discogs requires an explicit vinyl source and configured token, accepts on
   assert.deepEqual(r.candidate, {
     source: "Discogs",
     sourceUrl: "https://www.discogs.com/release/1111",
+    discogs_id: "1111",
     title: "晚风",
     creator: "潮声",
     publisher_or_label: "纸舟",

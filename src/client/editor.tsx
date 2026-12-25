@@ -125,6 +125,7 @@ export function BookEditor({
   );
   const series = selection.mode === "edit" ? selection.seriesScan?.draft : undefined;
   const [rows, setRows] = useState(initial.metadata?.variants ?? []);
+  const [differentCode, setDifferentCode] = useState(false);
   const [checkedCode, setCheckedCode] = useState<string>();
   const copies = useMemo(() => {
     if (!books || media !== "model_kit" || !checkedCode) return [];
@@ -179,7 +180,15 @@ export function BookEditor({
             placeholder={placeholder}
             {...(name === "identifier_value" && {
               onBlur: (event) => setCheckedCode(barcode(event.currentTarget.value)?.key),
-              onChange: () => setCheckedCode(undefined),
+              onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+                setCheckedCode(undefined);
+                if (scan) {
+                  const different = barcode(event.currentTarget.value)?.key !== scan.key;
+                  if (media === "vinyl" && different && !differentCode)
+                    completion.reset(event.currentTarget.form);
+                  setDifferentCode(different);
+                }
+              },
               "aria-describedby": copies.length ? "kit-matches" : undefined,
             })}
           />
@@ -591,14 +600,18 @@ export function BookEditor({
               ，请核对媒介和版本后保存。
             </p>
           )}
-          {scan &&
-            (completion.result ||
-              (isBook && scan.kind.startsWith("ISBN")) ||
-              media === "vinyl") && (
+          {differentCode && <p role="status">条码已更改，请恢复原条码或重新扫码。</p>}
+          {!differentCode &&
+            !readOnly &&
+            ((scan &&
+              (completion.result ||
+                (isBook && scan.kind.startsWith("ISBN")) ||
+                media === "vinyl")) ||
+              (media === "vinyl" && session.discogs)) && (
               <Lookup
-                key={media + scan.key}
-                canQuery={(isBook && scan.kind.startsWith("ISBN")) || media === "vinyl"}
-                isbn={scan.key}
+                key={media + (scan?.key ?? "")}
+                canQuery={!!scan && ((isBook && scan.kind.startsWith("ISBN")) || media === "vinyl")}
+                isbn={scan?.key ?? ""}
                 session={session}
                 onExpire={onExpire}
                 completion={completion}
@@ -691,7 +704,12 @@ export function BookEditor({
             <MediaFields
               books={books}
               media={media}
-              initial={initial.metadata}
+              initial={
+                media === "vinyl" && scan?.lookup && !completion.applied.discogs_id
+                  ? { ...initial.metadata, discogs_id: undefined }
+                  : initial.metadata
+              }
+              releaseBadge={completion.badge("discogs_id")}
               owned={collectionStatus !== "preorder" && collectionStatus !== "wishlist"}
               rows={rows}
               update={(next) => {
