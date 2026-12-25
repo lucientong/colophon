@@ -30,12 +30,14 @@ import {
   type Session,
   visibilityPatch,
 } from "./books.ts";
+import { ClueLookup } from "./clue-lookup.tsx";
 import { GrantEditor } from "./grant-editor.tsx";
 import { ImageManager } from "./image-manager.tsx";
 import { LifecycleFields, readLifecycle, StatusSelect } from "./lifecycle.tsx";
 import { Lookup } from "./lookup.tsx";
 import { useCompletion } from "./lookup-fields.tsx";
 import { MediaFields, readMetadata } from "./media-fields.tsx";
+import { checkImages, imageForm, requestImages } from "./private-images.ts";
 import { PublishPreview } from "./publish-preview.tsx";
 import { QuickVariants } from "./quick-variants.tsx";
 import type { SlotStart } from "./shelf-slots.tsx";
@@ -43,7 +45,7 @@ import { SignatureEditor } from "./signature-editor.tsx";
 import { SupplementVariants } from "./variant-album.tsx";
 
 export type Selection =
-  | { mode: "new"; scan?: PendingScan }
+  | { mode: "new"; scan?: PendingScan; clue?: string; medium?: Media; format?: RecordFormat }
   | { mode: "copy"; book: Book; scan?: PendingScan }
   | { mode: "edit"; book: Book; receive?: boolean; seriesScan?: PendingScan };
 
@@ -57,7 +59,7 @@ type Props = {
   onSlots: (start: SlotStart) => void;
   onCopy: (book: Book) => void;
   onRefresh: () => void;
-  onSaved: (book: Book | null, visibility?: Book["visibility"]) => void;
+  onSaved: (book: Book | null, visibility?: Book["visibility"], coverSaved?: boolean) => void;
 };
 
 const labels = {
@@ -89,6 +91,7 @@ export function BookEditor({
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [grants, setGrants] = useState(false);
+  const [cover, setCover] = useState<File>();
   const [photos, setPhotos] = useState(false);
   const [archive, setArchive] = useState(false);
   const [preview, setPreview] = useState(false);
@@ -104,11 +107,15 @@ export function BookEditor({
   const initial: BookInput =
     selection.mode === "copy"
       ? copyBook(selection.book)
-      : (current ?? { title: "", media_type: scan?.medium, ...scan?.draft });
+      : (current ?? {
+          title: "",
+          media_type: scan?.medium ?? (selection.mode === "new" ? selection.medium : undefined),
+          ...scan?.draft,
+        });
   if (scan) initial.identifier_value = scan.value;
   const [media, setMedia] = useState<Media>(initial.media_type ?? "book");
   const [format, setFormat] = useState<RecordFormat>(
-    (selection.mode === "new" ? scan?.recordFormat : undefined) ??
+    (selection.mode === "new" ? (scan?.recordFormat ?? selection.format) : undefined) ??
       (initial.metadata?.format === "cd" ? "cd" : "vinyl"),
   );
   const recordFormat = media === "vinyl" ? format : undefined;
@@ -327,6 +334,24 @@ export function BookEditor({
       const { item } = await response.json();
       if (!item?.id || (visibility && (item.id !== current?.id || item.visibility !== visibility)))
         throw new Error();
+      if (selection.mode === "new" && !scan && cover) {
+        // The item is already committed. A failed or uncertain image upload
+        // must never put the editor back into a state that creates it again.
+        let saved = false;
+        try {
+          if (item.visibility !== "private") throw new Error();
+          const upload = await imageForm(cover, "cover", item.revision, "");
+          session.signal.throwIfAborted();
+          const response = await requestImages(session, item.id, session.signal, onExpire, upload);
+          saved = checkImages(await response.json(), item.revision + 1).images.some(
+            (image) => image.image_type === "cover",
+          );
+        } catch {
+          saved = false;
+        }
+        if (!session.signal.aborted) onSaved(item, undefined, saved);
+        return;
+      }
       onSaved(item, visibility);
     } catch {
       setStale(true);
@@ -618,6 +643,16 @@ export function BookEditor({
             </div>
           )}
           {readOnly && !changed && <p>转为私密后，访客将无法再次查看该藏品。</p>}
+          {selection.mode === "new" && !scan && session.gemini && (
+            <ClueLookup
+              session={session}
+              onExpire={onExpire}
+              start={selection.clue}
+              disabled={busy || stale}
+              cover={cover}
+              setCover={setCover}
+            />
+          )}
           {scan && (
             <p>
               扫码 · {scan.value}
@@ -947,7 +982,7 @@ export function BookEditor({
               </button>
             ) : (
               <button type="submit" disabled={busy} className="primary">
-                {busy ? "提交中…" : readOnly ? "保存状态" : current ? "保存修改" : "保存藏品"}
+                {busy ? "提交中…" : readOnly ? "保存状态" : current ? "保存修改" : "保存收藏"}
               </button>
             )}
           </div>

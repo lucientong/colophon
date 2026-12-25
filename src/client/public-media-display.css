@@ -221,7 +221,8 @@
   width: 100%;
 }
 .record-jacket {
-  width: min(64cqw, 62cqh);
+  --lp-size: min(64cqw, 62cqh);
+  width: var(--lp-size);
   aspect-ratio: 1;
   bottom: 20%;
   box-shadow:
@@ -273,6 +274,54 @@
   --groove: #de4750;
   --rim: #741417;
 }
+.record-disc[data-color="white"],
+.record-disc[data-color="splatter"] {
+  --disc: #faf8ed;
+  --groove: #dcd8ce;
+  --rim: #e7e4db;
+}
+.record-disc[data-color="clear"] {
+  --disc: #c2e5e62b;
+  --groove: #a7c6d359;
+  --rim: #e1f3f6b0;
+}
+.record-disc[data-color="frost"] {
+  --disc: #fffdf3bc;
+  --groove: #eeeae090;
+  --rim: #f8f5f0da;
+}
+.record-disc[data-color="green"] {
+  --disc: #0c6a4d;
+  --groove: #3c997d;
+  --rim: #164937;
+}
+.record-disc[data-color="yellow"] {
+  --disc: #f4d253;
+  --groove: #e0a120;
+  --rim: #c78718;
+}
+.record-disc[data-color="amber"] {
+  --disc: #de7d16ce;
+  --groove: #fda739cc;
+  --rim: #a34b12db;
+}
+.record-disc[data-color="splatter"]::before {
+  content: "";
+  position: absolute;
+  inset: 1%;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse, #902e22 0 5%, transparent 9%) 0 0 / 13% 19%,
+    radial-gradient(ellipse, #222c35 0 3%, transparent 8%) 0 0 / 16% 11%,
+    repeating-conic-gradient(
+      from 16deg,
+      #1a2331 0 0.6deg,
+      transparent 1deg 14deg,
+      #a33321 14.5deg 15deg,
+      transparent 15.5deg 37deg
+    );
+  mask-image: radial-gradient(#000 35%, transparent 71%);
+}
 .record-disc {
   display: flex;
   inset: 2%;
@@ -297,6 +346,7 @@
     0 3px 6px #150d09aa;
 }
 .record-disc > span {
+  position: relative;
   display: grid;
   justify-items: center;
   width: 34%;
@@ -314,7 +364,7 @@
 }
 .record-sleeve[aria-pressed="true"] .record-jacket {
   /* Leave room for the full disc beside its sleeve. */
-  width: min(45cqw, 62cqh);
+  --lp-size: min(45cqw, 62cqh);
   transform: translateX(-101%);
 }
 .record-sleeve[aria-pressed="true"] .record-disc {
@@ -652,14 +702,21 @@
 }
 
 /* A CD keeps a square insert inside its clear hinge and narrow lips. */
+/* The wall already sizes the slot. Other views share one slot across formats. */
 .public-frame.record-front[data-cd] {
-  width: 78%;
+  width: 70%;
+}
+.public-frame.record-front[data-cd="jewel"] {
+  width: calc(70% * 1.08);
+}
+.study-feature .public-frame.record-front[data-cd] {
+  width: 100%;
 }
 .record-sleeve[data-cd] .record-jacket {
-  width: min(52cqw, 51cqh);
+  width: calc(var(--lp-size) * 0.7);
 }
-.record-sleeve[data-cd][aria-pressed="true"] .record-jacket {
-  width: min(40cqw, 51cqh);
+.record-sleeve[data-cd] .record-jacket:has([data-cd="jewel"]) {
+  width: calc(var(--lp-size) * 0.7 * 1.08);
 }
 .record-sleeve[data-cd] .record-jacket:has([data-cd="jewel"]),
 .record-front[data-cd="jewel"] {
@@ -702,7 +759,7 @@
   left: 10%;
 }
 .record-front[data-cd] .object-photo {
-  object-fit: contain;
+  object-fit: cover;
 }
 .record-disc[data-color="silver"] {
   background: repeating-conic-gradient(

@@ -64,16 +64,22 @@ function matchesFormat(values: unknown[], format: RecordFormat) {
   return values.includes(cd ? "CD" : "Vinyl") && !values.includes(cd ? "Vinyl" : "CD");
 }
 
+function isRelease(
+  row: unknown,
+  format: RecordFormat,
+): row is Record<string, unknown> & { id: number } {
+  return (
+    record(row) &&
+    row.type === "release" &&
+    Number.isSafeInteger(row.id) &&
+    Number(row.id) > 0 &&
+    Array.isArray(row.format) &&
+    matchesFormat(row.format, format)
+  );
+}
+
 function match(row: unknown, query: Search, format: RecordFormat): LookupCandidate | undefined {
-  if (
-    !record(row) ||
-    row.type !== "release" ||
-    !Number.isSafeInteger(row.id) ||
-    Number(row.id) < 1 ||
-    !Array.isArray(row.format) ||
-    !matchesFormat(row.format, format)
-  )
-    return;
+  if (!isRelease(row, format)) return;
   if ("barcode" in query) {
     // Discogs indexes matrix numbers and rights societies in this field too.
     if (!Array.isArray(row.barcode)) return;
@@ -105,6 +111,39 @@ function match(row: unknown, query: Search, format: RecordFormat): LookupCandida
   };
 }
 
+// Search may list only a primary label's catalog number. Resolve at most
+// one release and require the printed number on an actual label in its detail.
+async function labelMatch(
+  row: unknown,
+  query: { catno: string },
+  format: RecordFormat,
+  token: string,
+  deadline: number,
+) {
+  if (!isRelease(row, format) || catalogMatches(row.catno, query.catno)) return;
+  const remaining = deadline - Date.now();
+  if (remaining < 1) throw new DOMException("Catalog timeout", "TimeoutError");
+  const detail = await request(`releases/${row.id}`, token, remaining);
+  if (
+    !record(detail) ||
+    detail.id !== row.id ||
+    !Array.isArray(detail.formats) ||
+    !Array.isArray(detail.labels)
+  )
+    throw new Error("invalid release detail");
+  if (
+    !matchesFormat(
+      detail.formats.filter(record).map((f) => f.name),
+      format,
+    )
+  )
+    return;
+  const title = plain(detail.title, bookTextLimits.title);
+  if (!title || !plain(row.title, 610)?.endsWith(` - ${title}`)) return;
+  const label = detail.labels.filter(record).find((l) => catalogMatches(l.catno, query.catno));
+  if (label) return match({ ...row, catno: label.catno }, query, format);
+}
+
 async function search(
   query: Search,
   token: string,
@@ -116,7 +155,8 @@ async function search(
     ...query,
     per_page: "10",
   });
-  const data = await request(`database/search?${params}`, token, 5000);
+  const deadline = Date.now() + 8000;
+  const data = await request(`database/search?${params}`, token, "catno" in query ? 6500 : 5000);
   if (
     !record(data) ||
     !Array.isArray(data.results) ||
@@ -128,6 +168,10 @@ async function search(
   )
     throw new Error("invalid response");
   const choices = data.results.flatMap((row) => match(row, query, format) ?? []);
+  if (!choices.length && "catno" in query && data.pagination.items === 1) {
+    const candidate = await labelMatch(data.results[0], query, format, token, deadline);
+    if (candidate) choices.push(candidate);
+  }
   if (!choices[0]) return { candidate: null };
   if ("catno" in query || data.pagination.items !== 1) return { source, candidate: null, choices };
   return { source, candidate: choices[0] };

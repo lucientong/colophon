@@ -181,6 +181,7 @@ function CatalogLookup({
   disabled: boolean;
 }) {
   const [catalog, setCatalog] = useState("");
+  const [fallback, setFallback] = useState("");
   const [message, setMessage] = useState("");
   const [rows, setRows] = useState<LookupCandidate[]>([]);
   const [pending, setPending] = useState(false);
@@ -194,6 +195,7 @@ function CatalogLookup({
   function clear() {
     request.current?.abort();
     setRows([]);
+    setFallback("");
     setPending(false);
     setMessage("");
   }
@@ -219,15 +221,31 @@ function CatalogLookup({
       if (controller.signal.aborted || session.signal.aborted) return;
       const choices = "choices" in data ? data.choices.filter((row) => row.weak) : [];
       setRows(choices);
-      if (!choices.length)
+      if (!choices.length) {
+        setFallback(value);
+        switch (data.attempts?.[0]?.status) {
+          case "missing":
+            setMessage("未找到盘号和介质都相符的版本，请核对侧标或封套。");
+            break;
+          case "limited":
+            setMessage("Discogs 查询过于频繁，请稍后再查。");
+            break;
+          case "timeout":
+            setMessage("Discogs 查询超时，可重试或到站内核对。");
+            break;
+          default:
+            setMessage("Discogs 暂不可用，可稍后重试或到站内核对。");
+        }
+      }
+    } catch (error) {
+      if (!controller.signal.aborted && !session.signal.aborted) {
+        setFallback(value);
         setMessage(
-          data.attempts?.some((a) => a.status !== "missing")
-            ? `${lookupNote(data)}，请稍后重试。`
-            : "未找到这个盘号，请核对唱片侧标或封套。",
+          error instanceof Error && error.name === "TimeoutError"
+            ? "盘号请求超时，请重试。"
+            : "盘号请求未完成，请检查网络或稍后重试。",
         );
-    } catch {
-      if (!controller.signal.aborted && !session.signal.aborted)
-        setMessage("暂时无法查询盘号，请稍后重试。");
+      }
     } finally {
       if (!controller.signal.aborted) setPending(false);
     }
@@ -241,7 +259,7 @@ function CatalogLookup({
       }}
     >
       <summary>按唱片编号查 Discogs</summary>
-      <p>仅发送你输入的盘号。不同版次可能共用盘号，请对照封套核对。</p>
+      <p>仅向 Discogs 发送盘号和介质，必要时核对发行详情。不同版次可能共用盘号，请对照封套核对。</p>
       <div className="lookup-catalog-entry">
         <input
           type="text"
@@ -280,6 +298,16 @@ function CatalogLookup({
                 ? "已借用资料。如需换版，请先撤销补全。"
                 : "无同码证据，仅可借用名称、艺人和厂牌的空白项。"))}
       </p>
+      {fallback && (
+        <a
+          className="discogs-lookup"
+          target="_blank"
+          rel="noopener noreferrer"
+          href={`https://www.discogs.com/search/?type=release&catno=${encodeURIComponent(fallback)}&format=${recordFormat === "cd" ? "CD" : "Vinyl"}`}
+        >
+          在 Discogs 按盘号核对 ↗
+        </a>
+      )}
       {rows.map((row) => {
         const link = sourceLink("Discogs", row.sourceUrl, "");
         return (

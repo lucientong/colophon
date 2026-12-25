@@ -16,7 +16,7 @@ test("phone editor formats", async (t) => {
     assert.equal(await field("转速 (RPM)").count(), 0);
     await page.locator("[name=packaging]").selectOption("Jewel Case");
     await field("带侧标（OBI）").check();
-    await click("保存藏品");
+    await click("保存收藏");
     await album.nth(1).waitFor();
     const cd = JSON.parse(
       db
@@ -61,7 +61,7 @@ test("phone editor formats", async (t) => {
     await field("品牌").fill("LEGO");
     await field("主题系列").fill("山谷");
     await page.locator("[name=build_status]").selectOption("opened");
-    await click("保存藏品");
+    await click("保存收藏");
     await page.locator(".book-entry").filter({ hasText: "山谷积木" }).waitFor();
     await field("媒介").selectOption("model_kit");
     await page.getByText("堆积 2 盒").waitFor();

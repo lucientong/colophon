@@ -65,7 +65,7 @@ test("loans, gifts, sales and repurchases preserve private history and current c
   await click("再收一件");
   assert.equal(await status.inputValue(), "owned");
   assert.equal(await field("赠予对象").count(), 0);
-  await click("保存藏品");
+  await click("保存收藏");
   await page.locator("dialog.scanner[open]").waitFor();
   await click("关闭");
   await field("查找藏品").fill(code);

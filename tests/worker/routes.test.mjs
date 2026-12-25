@@ -34,6 +34,7 @@ test("built Worker handles protected navigations before SPA fallback", async (t)
     ["/api/admin/scan/catalog", 403],
     ["/api/admin/scan/product", 403],
     ["/api/admin/scan/gemini", 403],
+    ["/api/admin/scan/clue", 403],
     ["/api/admin/scan/discogs", 403],
     ["/api/public/scan/catalog", 404],
     ["/admin/items/example/edit", 403],

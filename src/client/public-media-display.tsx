@@ -95,21 +95,18 @@ function Placeholder({ book }: Props) {
 }
 
 function recordColor(color = "") {
-  switch (color.trim().toLowerCase()) {
-    case "透明钴蓝":
-    case "钴蓝":
-    case "蓝":
-    case "蓝色":
-    case "blue":
-    case "transparent cobalt blue":
-      return "cobalt";
-    case "红":
-    case "红色":
-    case "red":
-      return "red";
-    default:
-      return "black";
-  }
+  const name = color.normalize("NFKC").trim().toLowerCase();
+  // Map only to a fixed palette. Never put an archive string into CSS.
+  if (/泼墨|潑墨|飞溅|飛濺|splatter/.test(name)) return "splatter";
+  if (/琥珀|amber/.test(name)) return "amber";
+  if (/透明白|白透|clear white|transparent white/.test(name)) return "frost";
+  if (/白|white|ivory|cream/.test(name)) return "white";
+  if (/蓝|藍|blue|cobalt/.test(name)) return "cobalt";
+  if (/红|紅|\bred\b/.test(name)) return "red";
+  if (/绿|綠|green/.test(name)) return "green";
+  if (/黄|黃|yellow/.test(name)) return "yellow";
+  if (/透明|clear|transparent/.test(name)) return "clear";
+  return "black";
 }
 
 function RecordSleeve({ book, imageUrl }: Props) {
@@ -236,7 +233,7 @@ export function MediaShell({ book, imageUrl, detail }: Props & { detail?: boolea
       ) : (
         figure && <span className="figure-plinth" />
       )}
-      {vinyl && has_obi === true && (
+      {vinyl && !src && has_obi === true && (
         <span className="record-obi">{book.publisher_or_label || book.creator || book.title}</span>
       )}
     </span>

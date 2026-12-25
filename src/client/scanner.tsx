@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Book, isFormer } from "../shared/books.ts";
+import { maxClueLength } from "../shared/clues.ts";
 import { type Media, mediaLabel, mediaNames, progress, recordFormats } from "../shared/media.ts";
 import { initialArtist, knownArtists } from "./artists.ts";
 import { barcode, indexBarcodes, type PendingScan, scanId } from "./barcodes.ts";
@@ -299,7 +300,11 @@ export function Scanner({
       }
       const code = barcode(raw);
       if (!code) {
-        setMessage("条码格式或校验位有误，请核对后重试。");
+        setMessage(
+          session.gemini
+            ? "条码格式或校验位有误。只有型号或套装号？点「没条码？输线索/拍照查」。"
+            : "条码格式或校验位有误，请核对后重试。",
+        );
         return false;
       }
       if (seen.has(code.key)) {
@@ -469,6 +474,24 @@ export function Scanner({
             加入
           </button>
         </form>
+        {session.gemini && (
+          <button
+            className="clue-entry"
+            type="button"
+            disabled={loading}
+            onClick={() => {
+              const value = field.current?.value.trim() ?? "";
+              leave({
+                mode: "new",
+                clue: barcode(value) ? "" : value.slice(0, maxClueLength),
+                medium: lock || undefined,
+                format: lock === "vinyl" ? recordFormat : undefined,
+              });
+            }}
+          >
+            没条码？输线索/拍照查
+          </button>
+        )}
         <fieldset className="scan-lock" aria-label="本轮扫码媒介">
           {(["", "book", "vinyl", "game", "model_kit", "figure", "gacha", "other"] as const).map(
             (m) => (
@@ -495,7 +518,7 @@ export function Scanner({
                   focusReader(field.current);
                 }}
               >
-                {m === "model_kit" ? "模型/积木" : m ? mediaNames[m] : "自动"}
+                {m === "model_kit" ? "模型积木" : m ? mediaNames[m] : "自动"}
               </button>
             ),
           )}

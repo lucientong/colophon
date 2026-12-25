@@ -82,6 +82,8 @@ test("thumbnails and details share shells and show only authorized artwork", asy
       if (imageUrl === "blob:demo" && media_type === "game") {
         assert.match(html, /data-platform=/);
         assert.doesNotMatch(html, /case-band/);
+      } else if (imageUrl === "blob:demo" && media_type === "vinyl") {
+        assert.doesNotMatch(html, /record-obi/);
       } else if (imageUrl === "blob:demo" && media_type === "figure") {
         assert.match(html, /figure-plate/);
         assert.doesNotMatch(html, /figure-plinth/);
@@ -94,6 +96,16 @@ test("thumbnails and details share shells and show only authorized artwork", asy
   }
   for (const [color, tone] of [
     ["透明钴蓝", "cobalt"],
+    ["白色", "white"],
+    ["乳白", "white"],
+    ["透明白", "frost"],
+    ["透明", "clear"],
+    ["红色", "red"],
+    ["绿色", "green"],
+    ["黄色", "yellow"],
+    ["琥珀", "amber"],
+    ["泼墨", "splatter"],
+    ["colored", "black"],
     ["url(private)", "black"],
   ] as const) {
     const vinyl = { ...book, media_type: "vinyl", metadata: { color } };

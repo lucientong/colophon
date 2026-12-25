@@ -81,7 +81,7 @@ test("mobile variant album checks pasted names and preserves duplicate quantitie
   await button("加入图鉴").click();
   await page.getByText(/已存在/).waitFor();
   assert.equal(await page.locator(".variant-card").count(), 0);
-  await button("保存藏品").click();
+  await button("保存收藏").click();
   assert.deepEqual(writes, []);
   await paste.fill(Array.from({ length: 201 }, (_, i) => String(i)).join("\n"));
   await button("加入图鉴").click();
@@ -110,7 +110,7 @@ test("mobile variant album checks pasted names and preserves duplicate quantitie
     true,
   );
   assert.deepEqual(writes, []);
-  await button("保存藏品").click();
+  await button("保存收藏").click();
   await page.locator("dialog.book-editor").waitFor({ state: "hidden" });
   assert.equal(writes.length, 1);
   const variants = writes[0].metadata.variants;
@@ -138,7 +138,7 @@ test("scan a partial series, increment one variant and complete its checklist", 
   await page.getByLabel("千帆 私人短备注").fill("卧室");
   await button("返回图鉴").click();
   await page.getByText("已收 1 款（1 件）").waitFor();
-  await button("保存藏品").click();
+  await button("保存收藏").click();
   await page.locator("dialog.book-editor").waitFor({ state: "hidden" });
   const initial = writes[0].metadata;
   assert.equal(initial.partial_album, true);

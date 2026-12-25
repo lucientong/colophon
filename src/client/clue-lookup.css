@@ -1,0 +1,60 @@
+.clue-panel {
+  border-block: 1px solid var(--rule);
+  margin-block: 0.7rem;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.book-editor .clue-toggle,
+.book-editor .clue-entry {
+  display: flex;
+  color: var(--accent);
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  font-size: 14px;
+}
+.book-editor .clue-toggle {
+  justify-content: space-between;
+  width: 100%;
+}
+.book-editor .clue-panel fieldset {
+  margin: 0 0 0.8rem;
+  gap: 0.55rem;
+}
+.clue-panel p {
+  color: var(--soft);
+  line-height: 1.55;
+  margin: 0;
+}
+.clue-photo {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.clue-photo img {
+  width: 6rem;
+  height: 6rem;
+  object-fit: contain;
+  background: var(--surface);
+  border-radius: 4px;
+}
+.book-editor .clue-photo button,
+.book-editor .clue-submit {
+  color: var(--accent);
+  font-size: 14px;
+  min-height: 44px;
+  padding-inline: 0.4rem;
+}
+.book-editor .clue-submit {
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--surface);
+}
+.book-editor .clue-panel .media-check {
+  margin: 0;
+  min-height: 42px;
+}
+.clue-panel .lookup-guidance {
+  margin-block: 0.65rem;
+}

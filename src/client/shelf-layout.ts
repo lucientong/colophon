@@ -28,6 +28,9 @@ const lp = 1.04;
 
 function aspect(book: Item) {
   if (book.media_type !== "vinyl") return 0.76;
+  // Reserve physical CD width in the wall layout rather than a full 12" slot.
+  if (book.metadata?.format === "cd")
+    return lp * 0.7 * (book.metadata.packaging === "纸套" ? 1 : 1.08);
   const inches = book.metadata?.size?.trim();
   if (/^7\b/.test(inches ?? "")) return 0.72;
   if (/^10\b/.test(inches ?? "")) return 0.9;

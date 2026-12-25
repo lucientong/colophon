@@ -3,52 +3,108 @@ import { Binding } from "./binding.tsx";
 import { loadPublicCover, PhotoWithdrawn, type PublicBook } from "./public-books.ts";
 import { MediaShell } from "./public-media-display.tsx";
 
-// Only borrow the URL of the mounted tile from this particular index response.
-// A refresh creates fresh item objects. No cross-session or persistent cache.
-const mounted = new WeakMap<PublicBook, string>();
+// A view switch remounts the same index item in a new layout. Hand the
+// thumbnail (including a pending request) to its new tile for one render turn.
+// A refreshed index always has new object identities, even for the same IDs.
+type Thumbnail = {
+  controller: AbortController;
+  ready: Promise<string | undefined>;
+  url?: string;
+  readers: number;
+  release?: number;
+};
+const thumbnails = new WeakMap<PublicBook, Thumbnail>();
 export function mountedCover(book: PublicBook) {
-  return mounted.get(book);
+  return thumbnails.get(book)?.url;
 }
 
-export function usePublicImage(
-  id?: string | null,
-  target?: React.RefObject<HTMLElement | null>,
-  withdrawn?: () => void,
-) {
+function requestThumbnail(book: PublicBook, id: string): Thumbnail {
+  const controller = new AbortController();
+  const thumb: Thumbnail = {
+    controller,
+    readers: 0,
+    ready: loadPublicCover(id, "thumb", controller.signal)
+      .then((blob) => {
+        if (controller.signal.aborted) return;
+        thumb.url = URL.createObjectURL(blob);
+        return thumb.url;
+      })
+      .catch(() => {
+        if (thumbnails.get(book) === thumb) thumbnails.delete(book);
+        return undefined;
+      }),
+  };
+  thumbnails.set(book, thumb);
+  return thumb;
+}
+
+function useThumbnail(book: PublicBook, target: React.RefObject<HTMLElement | null>) {
+  const [image, setImage] = useState(() => ({ book, url: mountedCover(book) }));
+  useEffect(() => {
+    const id = book.cover_id;
+    if (!id) return;
+    let active = true;
+    let thumb: Thumbnail | undefined;
+    let observer: IntersectionObserver | undefined;
+    function request(key: string) {
+      if (!active || thumb) return;
+      observer?.disconnect();
+      thumb = thumbnails.get(book) ?? requestThumbnail(book, key);
+      thumb.readers++;
+      window.clearTimeout(thumb.release);
+      thumb.ready.then((url) => {
+        if (active) setImage({ book, url });
+      });
+    }
+    if (!thumbnails.has(book) && target.current && typeof IntersectionObserver !== "undefined") {
+      observer = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) request(id);
+      });
+      observer.observe(target.current);
+    } else request(id);
+    return () => {
+      active = false;
+      observer?.disconnect();
+      const entry = thumb;
+      if (!entry) return;
+      entry.readers--;
+      if (entry.readers) return;
+      const release = () => {
+        if (entry.readers || thumbnails.get(book) !== entry) return;
+        thumbnails.delete(book);
+        entry.controller.abort();
+        if (entry.url) URL.revokeObjectURL(entry.url);
+      };
+      if (document.hidden) release();
+      else entry.release = window.setTimeout(release, 50);
+    };
+  }, [book, target]);
+  return image.book === book ? image.url : undefined;
+}
+
+// Full covers require a fresh grant and are never transferred between views.
+export function usePublicImage(id: string | null | undefined, withdrawn: () => void) {
   const [image, setImage] = useState<{ id: string; url?: string }>();
   useEffect(() => {
     if (!id) return;
     const controller = new AbortController();
     let url: string | undefined;
-    function request(key: string) {
-      loadPublicCover(key, target ? "thumb" : "full", controller.signal)
-        .then((blob) => {
-          if (controller.signal.aborted) return;
-          url = URL.createObjectURL(blob);
-          setImage({ id: key, url });
-        })
-        .catch((error) => {
-          if (controller.signal.aborted) return;
-          setImage({ id: key });
-          if (error instanceof PhotoWithdrawn) withdrawn?.();
-        });
-    }
-    let observer: IntersectionObserver | undefined;
-    if (target?.current && typeof IntersectionObserver !== "undefined") {
-      observer = new IntersectionObserver((entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          observer?.disconnect();
-          request(id);
-        }
+    loadPublicCover(id, "full", controller.signal)
+      .then((blob) => {
+        if (controller.signal.aborted) return;
+        url = URL.createObjectURL(blob);
+        setImage({ id, url });
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        setImage({ id });
+        if (error instanceof PhotoWithdrawn) withdrawn();
       });
-      observer.observe(target.current);
-    } else request(id);
     return () => {
       controller.abort();
-      observer?.disconnect();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id, target, withdrawn]);
+  }, [id, withdrawn]);
   return id && image?.id === id ? image : undefined;
 }
 
@@ -68,14 +124,7 @@ export function BookCover({ title, imageUrl }: { title: string; imageUrl?: strin
 
 export function PublicCover({ book, shade }: { book: PublicBook; shade?: number }) {
   const target = useRef<HTMLSpanElement>(null);
-  const imageUrl = usePublicImage(book.cover_id, target)?.url;
-  useEffect(() => {
-    if (!imageUrl) return;
-    mounted.set(book, imageUrl);
-    return () => {
-      if (mounted.get(book) === imageUrl) mounted.delete(book);
-    };
-  }, [book, imageUrl]);
+  const imageUrl = useThumbnail(book, target);
   const media = book.media_type ?? "book";
   if (media === "book" && !book.cover_id) return <Binding title={book.title} shade={shade} />;
   return (
