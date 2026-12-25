@@ -36,7 +36,7 @@ export async function saveScans(
       });
       if (expired(response)) return;
       if (response.status === 409) {
-        report(entry.scanId, "发现同码或已提交，请核对馆藏。");
+        report(entry.scanId, "发现同码或已提交，请核对收藏。");
         continue;
       }
       if (!response.ok) throw new Error();

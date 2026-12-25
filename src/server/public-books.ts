@@ -15,8 +15,8 @@ export const publicBooks = new Hono<Env>();
 // SQLite -> preserves JSON booleans, unlike json_extract.
 const attributes = Object.entries(publicTextKeys).flatMap(([media, keys]) => {
   const cols: string[] = [...keys];
-  if (media === "vinyl") cols.push("has_obi");
-  if (media === "model_kit") cols.push("display_style");
+  if (media === "vinyl") cols.push("has_obi", "format", "packaging");
+  if (media === "model_kit") cols.push("display_style", "kit_type", "set_number", "piece_count");
   if (!cols.length) return [];
   return [
     `WHEN '${media}' THEN json_object(${cols.map((key) => `'${key}', a.extra_metadata -> '$.${key}'`).join(",")})`,

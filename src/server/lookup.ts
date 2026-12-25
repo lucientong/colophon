@@ -7,7 +7,7 @@ import type {
   LookupResult,
   LookupSource,
 } from "../shared/lookup.ts";
-import { record, validArtistId } from "../shared/media.ts";
+import { type RecordFormat, record, validArtistId } from "../shared/media.ts";
 import type { AccessEnv } from "./access.ts";
 import { catalogNumber, queryDiscogs, queryDiscogsCatalog } from "./discogs.ts";
 import { queryGoogleBooks } from "./google-books.ts";
@@ -52,17 +52,20 @@ async function queryBook(isbn: string): Promise<LookupResult> {
   };
 }
 
-function vinylCandidate(
+function recordCandidate(
   release: Record<string, unknown>,
   code: string,
+  format: RecordFormat,
 ): LookupCandidate | undefined {
   const title = plain(release.title, bookTextLimits.title);
   if (!title || vinylCode(release.barcode) !== code || !Array.isArray(release.media)) return;
   const formats = release.media
     .filter(record)
     .map((m) => plain(m.format, 32))
-    .filter((f): f is string => !!f && /^(?:(?:7|10|12)" )?Vinyl$/i.test(f));
-  if (!formats.length) return;
+    .filter(
+      (f): f is string => !!f && (format === "cd" ? /^CD$/i : /^(?:(?:7|10|12)" )?Vinyl$/i).test(f),
+    );
+  if (!formats.length || formats.length !== release.media.length) return;
   const credits = release["artist-credit"];
   const artist =
     Array.isArray(credits) &&
@@ -105,7 +108,7 @@ function vinylCandidate(
   };
 }
 
-async function queryVinyl(code: string): Promise<LookupResult> {
+async function queryRecord(code: string, format: RecordFormat): Promise<LookupResult> {
   const data = await fetchCatalog(
     `https://musicbrainz.org/ws/2/release/?query=barcode:${code}&fmt=json&limit=5`,
     {
@@ -128,7 +131,7 @@ async function queryVinyl(code: string): Promise<LookupResult> {
     throw new Error("invalid response");
   const distinct = new Map<string, LookupCandidate>();
   for (const release of data.releases) {
-    const candidate = vinylCandidate(release, code);
+    const candidate = recordCandidate(release, code, format);
     if (candidate) distinct.set(JSON.stringify(candidate), candidate);
   }
   const choices = [...distinct.values()];
@@ -185,9 +188,12 @@ function selectedSources(
   vinyl: boolean,
   configured: boolean,
   discogs: boolean,
+  format: RecordFormat,
 ): CatalogSource[] | undefined {
   const defaults: CatalogSource[] = vinyl
-    ? ["MusicBrainz", "Wikidata"]
+    ? format === "cd"
+      ? ["MusicBrainz"]
+      : ["MusicBrainz", "Wikidata"]
     : ["Open Library", "Wikidata"];
   if (Object.keys(body).length === 2) return defaults;
   if (Object.keys(body).length !== 3) return;
@@ -208,6 +214,7 @@ async function multiLookup(
   sources: CatalogSource[],
   key: string,
   token: string,
+  format: RecordFormat,
 ): Promise<LookupResult> {
   const results = await Promise.all(
     sources.map((source) => {
@@ -217,9 +224,9 @@ async function multiLookup(
         case "Open Library":
           return attempt("book", source, () => queryBook(code));
         case "Discogs":
-          return attempt("discogs", source, () => queryDiscogs(code, token));
+          return attempt("discogs", source, () => queryDiscogs(code, token, format));
         case "MusicBrainz":
-          return attempt("vinyl", source, () => queryVinyl(code));
+          return attempt("vinyl", source, () => queryRecord(code, format));
         case "Google Books":
           return attempt("google", source, () => queryGoogleBooks(code, key));
         default:
@@ -250,10 +257,16 @@ lookup.post(
     const body = /^application\/json(?:;|$)/i.test(c.req.header("Content-Type") ?? "")
       ? await c.req.json<unknown>().catch(() => null)
       : null;
-    const catalog = record(body) && Object.keys(body).length === 1 && catalogNumber(body.catalog);
+    const format = record(body) && body.format === "cd" ? "cd" : "vinyl";
+    const catalog =
+      record(body) &&
+      Object.keys(body).length === (format === "cd" ? 2 : 1) &&
+      catalogNumber(body.catalog);
     const token = c.env?.DISCOGS_TOKEN?.trim();
     if (!catalog || !token) return c.json({ error: "invalid_input" }, 400);
-    const result = await attempt("discogs", "Discogs", () => queryDiscogsCatalog(catalog, token));
+    const result = await attempt("discogs", "Discogs", () =>
+      queryDiscogsCatalog(catalog, token, format),
+    );
     return c.json({
       candidate: null,
       attempts: [result.attempt],
@@ -274,19 +287,26 @@ lookup.post(
       : null;
     if (!record(body) || (body.multi !== true && Object.keys(body).length !== 1))
       return c.json({ error: "invalid_input" }, 400);
-    const media = Object.hasOwn(body, "vinyl") ? "vinyl" : "book";
-    const code = media === "vinyl" ? vinylCode(body.vinyl) : isbn13(body.isbn);
+    const format = Object.hasOwn(body, "cd") ? "cd" : "vinyl";
+    const media = Object.hasOwn(body, format) ? "vinyl" : "book";
+    const code = media === "vinyl" ? vinylCode(body[format]) : isbn13(body.isbn);
     if (!code) return c.json({ error: "invalid_input" }, 400);
     if (body.multi === true) {
       const key = c.env?.GOOGLE_BOOKS_API?.trim() || "";
       const token = c.env?.DISCOGS_TOKEN?.trim() || "";
-      const sources = selectedSources(body, media === "vinyl", Boolean(key), Boolean(token));
+      const sources = selectedSources(
+        body,
+        media === "vinyl",
+        Boolean(key),
+        Boolean(token),
+        format,
+      );
       if (!sources) return c.json({ error: "invalid_input" }, 400);
-      return c.json(await multiLookup(media, code, sources, key, token));
+      return c.json(await multiLookup(media, code, sources, key, token, format));
     }
     if (!reserve(media)) return c.json({ error: "unavailable" }, 503);
     try {
-      return c.json(media === "vinyl" ? await queryVinyl(code) : await queryBook(code));
+      return c.json(media === "vinyl" ? await queryRecord(code, format) : await queryBook(code));
     } catch {
       return c.json({ error: "unavailable" }, 503);
     }

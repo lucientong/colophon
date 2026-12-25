@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { BookInput } from "../shared/books.ts";
 import type { LookupCandidate, LookupResult, LookupSource } from "../shared/lookup.ts";
 import type { Media } from "../shared/media.ts";
 import type { PendingScan } from "./barcodes.ts";
@@ -37,11 +38,28 @@ export function suggestion(media: Media, candidate: LookupCandidate) {
   };
 }
 
+export function scanDraft(entry: PendingScan, draft: BookInput): BookInput {
+  if (entry.recordFormat !== "cd" || draft.media_type !== "vinyl") return draft;
+  return { ...draft, metadata: { ...draft.metadata, format: "cd" } };
+}
+
+export function scanMedium(entry: PendingScan) {
+  const type = entry.medium ?? entry.draft?.media_type;
+  return type === "vinyl" && (entry.recordFormat ?? entry.draft?.metadata?.format) === "cd"
+    ? "cd"
+    : type;
+}
+
 function patchFor(entry: PendingScan, lookup: LookupResult): Partial<PendingScan> {
   const { rows, draft } = reviewLookup(entry.medium ?? "other", lookup);
   if (!entry.medium) delete draft.media_type;
   const note = lookupNote(lookup);
-  return { lookup, note, draft: rows.length ? draft : undefined, source: rows[0]?.source };
+  return {
+    lookup,
+    note,
+    draft: rows.length ? scanDraft(entry, draft) : undefined,
+    source: rows[0]?.source,
+  };
 }
 
 type Job = {
@@ -104,7 +122,15 @@ export function useScanLookup(
           sources.map(async (source) => {
             let next: LookupResult;
             try {
-              next = await requestLookup(target, entry.key, session, signal, onExpire, [source]);
+              next = await requestLookup(
+                target,
+                entry.key,
+                session,
+                signal,
+                onExpire,
+                [source],
+                entry.recordFormat,
+              );
               if (!next.attempts?.length) {
                 next.attempts = [
                   { source, status: next.candidate || "choices" in next ? "matched" : "missing" },
@@ -148,15 +174,31 @@ export function useScanLookup(
   useEffect(() => {
     const entry = suggestions[0];
     const medium = entry?.medium;
-    if (!entry || !medium || paid.current || session.signal.aborted) return;
+    const target = entry && scanMedium(entry);
+    if (!entry || !medium || !target || paid.current || !session.gemini || session.signal.aborted)
+      return;
     const timer = window.setTimeout(
       async () => {
         const controller = new AbortController();
         paid.current = controller;
+        setQueue((items) =>
+          items.map((item) =>
+            item.scanId === entry.scanId
+              ? { ...item, paidFor: [...(item.paidFor ?? []), target] }
+              : item,
+          ),
+        );
         nextPaid.current = Date.now() + 1600;
         let next: LookupResult;
         try {
-          next = await requestGemini(entry.key, medium, session, controller.signal, onExpire);
+          next = await requestGemini(
+            entry.key,
+            medium,
+            session,
+            controller.signal,
+            onExpire,
+            entry.recordFormat,
+          );
         } catch (error) {
           next = failedResult(["Gemini"], error);
         }
@@ -168,7 +210,7 @@ export function useScanLookup(
       Math.max(0, nextPaid.current - Date.now()),
     );
     return () => window.clearTimeout(timer);
-  }, [suggestions, session, onExpire, update]);
+  }, [suggestions, session, onExpire, update, setQueue]);
 
   return {
     waiting: new Map<string, readonly LookupSource[]>([
@@ -200,6 +242,13 @@ export function useScanLookup(
       const optedIn = smart ? consent.current : undefined;
       if (sources) setJobs((list) => [...list, { entry, sources, consent: optedIn }]);
     }, []),
+    consult: (entry: PendingScan) => {
+      const target = scanMedium(entry);
+      if (!target || !entry.medium || entry.paidFor?.includes(target)) return;
+      setSuggestions((list) =>
+        list.some((item) => item.scanId === entry.scanId) ? list : [...list, entry],
+      );
+    },
     retry: (entries: PendingScan[]) => {
       const retryJobs = entries.map((entry) => ({ entry, sources: retrySources(entry) }));
       const sources = new Set(retryJobs.flatMap((job) => job.sources));

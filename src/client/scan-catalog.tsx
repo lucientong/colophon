@@ -35,7 +35,7 @@ export function ScanCatalog({ session, library, onExpire, update, setLoading }: 
       let body: string | undefined;
       if (input && library) {
         let rows: CatalogRow[] = [];
-        let prompt = "清空私有资料库？馆藏和待核对队列会保留。";
+        let prompt = "清空私有资料库？收藏和待核对队列会保留。";
         if (input !== "clear") {
           if (input.size > catalogLimit) throw new Error("文件不能超过 512 KB。");
           const incoming = referenceRows(JSON.parse(await input.text()));
@@ -45,7 +45,7 @@ export function ScanCatalog({ session, library, onExpire, update, setLoading }: 
           for (const [key, row] of referenceIndex(incoming)) merged.set(key, row);
           rows = [...merged.values()];
           if (rows.length > 100) throw new Error("合并后超过 100 条，未保存。");
-          prompt = `将 ${incoming.length} 条资料保存到馆主私有云端资料库？其中 ${conflicts - rows.length} 条会替换同码资料。不会登记藏品，也不保留盒况、品相、侧标状态或款式数量。`;
+          prompt = `将 ${incoming.length} 条资料保存到我的云端资料库？其中 ${conflicts - rows.length} 条会替换同码资料。不会添加收藏，也不保留盒况、品相、侧标状态或款式数量。`;
         }
         if (signal.aborted || !window.confirm(prompt)) return;
         body = JSON.stringify({ version: library.version, rows });
@@ -113,7 +113,7 @@ export function ScanCatalog({ session, library, onExpire, update, setLoading }: 
             />
           </>
         ) : (
-          <span>跨设备复用 · 仅馆主</span>
+          <span>跨设备复用 · 仅自己可见</span>
         )}
       </div>
       {library && (

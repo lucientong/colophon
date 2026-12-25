@@ -134,7 +134,7 @@ for (const width of [320, 390, 1440]) {
     await page
       .locator('.study-shelves [aria-posinset="4999"] button[aria-current="true"]')
       .waitFor();
-    await button("拼装模型").click();
+    await button("模型 / 积木").click();
     await page.locator('[aria-setsize="714"]').first().waitFor();
     await button("全部").click();
     await page.locator('[aria-setsize="5000"]').first().waitFor();
@@ -259,8 +259,8 @@ for (const width of [390, 1440]) {
     const search = page.getByRole("searchbox");
     await search.waitFor();
     assert.equal(await search.getAttribute("placeholder"), "名称、创作者、平台、角色");
-    await button("拼装模型").click();
-    assert.equal(await search.getAttribute("placeholder"), "名称、机体、等级");
+    await button("模型 / 积木").click();
+    assert.equal(await search.getAttribute("placeholder"), "名称、机体、套装编号");
     await button("全部").click();
     for (const [value, text] of [
       ["dark", "夜间"],

@@ -29,7 +29,7 @@ test("loans, gifts, sales and repurchases preserve private history and current c
   await page.getByRole("button", { name: /归还《灯塔守望者》/ }).click();
   await page.getByText(/已归还《灯塔守望者》/).waitFor();
   await tab("全部").click();
-  await item.getByText("已入库").waitFor();
+  await item.getByText("已拥有").waitFor();
   assert.equal(slot(), "slot");
   assert.doesNotMatch(await item.innerText(), /小舟/);
   await item.click();
@@ -70,7 +70,7 @@ test("loans, gifts, sales and repurchases preserve private history and current c
   await click("关闭");
   await field("查找藏品").fill(code);
   await item.nth(1).waitFor();
-  assert.match(await item.first().innerText(), /已入库/);
+  assert.match(await item.first().innerText(), /已拥有/);
   assert.match(await item.last().innerText(), /已赠出/);
   assert.equal(slot(), null);
 

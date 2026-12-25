@@ -125,7 +125,7 @@ export function BatchEditor({ visibility, books, session, onExpire, close, refre
               </p>
               {selected.map((book) => (
                 <div key={book.id}>
-                  <small>馆主核对编号 · #{book.id.slice(-6)}</small>
+                  <small>核对编号 · #{book.id.slice(-6)}</small>
                   {publish ? (
                     <PublicDetails book={book} />
                   ) : (

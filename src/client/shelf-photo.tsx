@@ -146,7 +146,7 @@ function PhotoEditor({ shelf, session, onExpire, refresh }: Props) {
           </>
         )}
       </div>
-      <p>实景可能包含私密藏品，仅馆主可见。</p>
+      <p>实景可能包含私密藏品，仅自己可见。</p>
       {preview && (
         <>
           <button

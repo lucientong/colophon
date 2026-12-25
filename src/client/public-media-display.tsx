@@ -1,6 +1,6 @@
 import { type CSSProperties, useState } from "react";
 import type { Book } from "../shared/books.ts";
-import { mediaNames } from "../shared/media.ts";
+import { mediaLabel } from "../shared/media.ts";
 import { StudyScene } from "./study-scene.tsx";
 import "./public-media-display.css";
 
@@ -46,6 +46,13 @@ function cutout(image: HTMLImageElement) {
 }
 
 function Placeholder({ book }: Props) {
+  if (book.media_type === "model_kit" && book.metadata?.kit_type === "lego")
+    return (
+      <span className="stud-plan">
+        <small>{book.metadata.series || "积木"}</small>
+        <PrintTitle title={book.title} />
+      </span>
+    );
   if (book.media_type === "model_kit")
     return (
       <span className="kit-plan">
@@ -79,7 +86,7 @@ function Placeholder({ book }: Props) {
   return (
     <span className="object-print" data-medium={book.media_type}>
       <span>
-        {mediaNames[book.media_type]}　/　{book.release_year ?? "藏印"}
+        {mediaLabel(book.media_type, book.metadata)}　/　{book.release_year ?? "藏印"}
       </span>
       <PrintTitle title={book.title} />
       <small>{book.creator || book.publisher_or_label || "COLOPHON"}</small>
@@ -107,17 +114,19 @@ function recordColor(color = "") {
 
 function RecordSleeve({ book, imageUrl }: Props) {
   const [open, setOpen] = useState(false);
-  const { color, rpm } = book.metadata ?? {};
+  const { color, rpm, format } = book.metadata ?? {};
+  const cd = format === "cd";
   return (
     <button
       type="button"
       className="record-sleeve"
+      data-cd={cd || undefined}
       aria-pressed={open}
       onClick={() => setOpen(!open)}
     >
       <span className="record-jacket" aria-hidden="true">
-        <span className="record-disc" data-color={recordColor(color)}>
-          <span>{rpm || "藏印"}</span>
+        <span className="record-disc" data-color={cd ? "silver" : recordColor(color)}>
+          {!cd && <span>{rpm || "藏印"}</span>}
         </span>
         <MediaShell book={book} imageUrl={imageUrl} detail />
       </span>
@@ -149,7 +158,7 @@ export function MediaShell({ book, imageUrl, detail }: Props & { detail?: boolea
   const photo = src && sample?.item === book.id ? sample : undefined;
   const kit = book.media_type === "model_kit";
   const figure = book.media_type === "figure";
-  const { platform, has_obi, grade, scale, display_style } = book.metadata ?? {};
+  const { platform, has_obi, grade, scale, display_style, format, packaging } = book.metadata ?? {};
   const game = book.media_type === "game";
   const vinyl = book.media_type === "vinyl";
   const art = src ? (
@@ -174,19 +183,28 @@ export function MediaShell({ book, imageUrl, detail }: Props & { detail?: boolea
   );
   if (kit) {
     // Public presentation is based on the permitted photo and explicit style only.
-    const box =
-      photo && (display_style ? display_style === "box" : !photo.transparent && photo.ratio > 1);
+    const { kit_type, set_number, manufacturer } = book.metadata ?? {};
+    const studs = kit_type === "lego";
+    const box = photo
+      ? display_style
+        ? display_style === "box"
+        : !photo.transparent && photo.ratio > 1
+      : studs && display_style !== "case";
+    const plate = studs ? [manufacturer || "积木", set_number && `#${set_number}`] : [grade, scale];
     return (
       <span
         className="kit-case"
         aria-hidden="true"
+        data-studs={studs || undefined}
         data-style={box ? "box" : "case"}
         data-cutout={photo?.transparent}
-        style={box && photo ? ({ "--kit-ratio": photo.ratio } as CSSProperties) : undefined}
+        style={box ? ({ "--kit-ratio": photo?.ratio ?? 1.4 } as CSSProperties) : undefined}
       >
         <span className="kit-glass">{art}</span>
         <span className="kit-plinth">
-          <span>{[grade, scale].filter(Boolean).join(" ") || mediaNames.model_kit}</span>
+          <span>
+            {plate.filter(Boolean).join(" ") || mediaLabel(book.media_type, book.metadata)}
+          </span>
         </span>
       </span>
     );
@@ -196,6 +214,7 @@ export function MediaShell({ book, imageUrl, detail }: Props & { detail?: boolea
     <span
       className={`media-shell ${detail ? "collector-frame" : "public-frame"}${vinyl ? " record-front" : ""}`}
       data-medium={book.media_type}
+      data-cd={vinyl && format === "cd" ? (packaging === "纸套" ? "paper" : "jewel") : undefined}
       data-platform={game ? platformStyle(platform) : undefined}
       data-framed={framed || undefined}
       style={
@@ -228,6 +247,7 @@ function details(book: DisplayItem) {
   const m = book.metadata ?? {};
   switch (book.media_type) {
     case "vinyl":
+      if (m.format === "cd") return [m.packaging, m.has_obi && "有侧标"];
       return [
         m.size,
         m.rpm && (/rpm/i.test(m.rpm) ? m.rpm : `${m.rpm} RPM`),
@@ -237,6 +257,13 @@ function details(book: DisplayItem) {
     case "game":
       return [m.platform, m.format];
     case "model_kit":
+      if (m.kit_type === "lego")
+        return [
+          m.manufacturer,
+          m.set_number && `#${m.set_number}`,
+          m.series,
+          m.piece_count && `${m.piece_count} 颗`,
+        ];
       return [m.series, m.subject, m.manufacturer, [m.grade, m.scale].filter(Boolean).join(" ")];
     case "figure":
       return [m.ip, m.line, m.character, m.manufacturer, m.scale];
@@ -247,8 +274,23 @@ function details(book: DisplayItem) {
   }
 }
 
+export function MetadataLine({
+  values,
+}: {
+  values: (string | number | boolean | null | undefined)[];
+}) {
+  const fields = [...new Set(values.filter(Boolean).map(String))];
+  if (!fields.length) return null;
+  return (
+    <p className="metadata-line">
+      {fields.map((field) => (
+        <span key={field}>{field}</span>
+      ))}
+    </p>
+  );
+}
+
 export function MediaDisplay({ book, imageUrl, extra }: Props & { extra?: string }) {
-  const line = [...details(book), extra].filter(Boolean).join(" · ");
   return (
     <div className="media-display">
       <StudyScene lampEnabled={false}>
@@ -261,9 +303,9 @@ export function MediaDisplay({ book, imageUrl, extra }: Props & { extra?: string
         </div>
       </StudyScene>
       <div className="object-caption">
-        <span>{mediaNames[book.media_type]}</span>
+        <span>{mediaLabel(book.media_type, book.metadata)}</span>
         <strong>{book.title}</strong>
-        {line && <p>{line}</p>}
+        <MetadataLine values={[...details(book), extra]} />
       </div>
     </div>
   );

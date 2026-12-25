@@ -1,5 +1,11 @@
 import type { Book } from "./books.ts";
 
+export const recordFormats = { vinyl: "黑胶", cd: "CD" } as const;
+export const kitTypes = { plastic_model: "塑料模型", lego: "乐高 / 积木" } as const;
+export const cdPackaging = ["Jewel Case", "纸套"] as const;
+export type RecordFormat = keyof typeof recordFormats;
+export type KitType = keyof typeof kitTypes;
+
 export const kitStatuses = {
   sealed: "未拆盒",
   opened: "已开盒未开工",
@@ -30,10 +36,10 @@ export function isKitBacklog(book: Pick<Book, "media_type" | "status" | "metadat
 
 export const mediaNames = {
   book: "书籍",
-  vinyl: "黑胶",
+  vinyl: "唱片",
   game: "游戏",
   figure: "手办",
-  model_kit: "拼装模型",
+  model_kit: "拼装模型 / 积木",
   gacha: "盲盒",
   other: "其他",
 };
@@ -66,6 +72,10 @@ type Fields<T> = T extends unknown ? keyof T : never;
 export type TextKey = Fields<(typeof textFields)[Media]>;
 export type Metadata = Partial<Record<TextKey, string>> & {
   has_obi?: boolean;
+  packaging?: (typeof cdPackaging)[number] | null;
+  kit_type?: KitType;
+  set_number?: string;
+  piece_count?: number | null;
   // Owner-only artist information. discogs_id identifies a release, not the artist.
   artist_id?: string;
   artist_credit?: string;
@@ -76,6 +86,45 @@ export type Metadata = Partial<Record<TextKey, string>> & {
   build_status?: KitStatus | null;
   techniques?: KitTechnique[];
 };
+
+export function mediaLabel(media: Media, metadata?: Metadata) {
+  if (media === "vinyl") return recordFormats[metadata?.format === "cd" ? "cd" : "vinyl"];
+  if (media === "model_kit") return kitTypes[metadata?.kit_type ?? "plastic_model"];
+  return mediaNames[media];
+}
+
+export function mediaKeywords(media: Media, metadata?: Metadata) {
+  if (media === "model_kit")
+    return metadata?.kit_type === "lego"
+      ? ["拼装模型", "乐高", "积木", "LEGO"]
+      : ["拼装模型", "塑料模型"];
+  if (media === "vinyl") return [mediaNames.vinyl, mediaLabel(media, metadata)];
+  return [mediaNames[media]];
+}
+
+export const maxPieceCount = 999999;
+export function validPieceCount(value: unknown): value is number {
+  return (
+    typeof value === "number" && Number.isInteger(value) && value > 0 && value <= maxPieceCount
+  );
+}
+export function validSetNumber(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._/-]{0,39}$/.test(value);
+}
+export function validPackaging(value: unknown): value is (typeof cdPackaging)[number] {
+  return cdPackaging.some((option) => option === value);
+}
+
+// Only remove incompatible, recognized specifications on a subtype change.
+// Unknown archive data stays private and is never rewritten.
+export function incompatibleKeys(media: Media, metadata: Metadata): (keyof Metadata)[] {
+  if (media === "vinyl") return metadata.format === "cd" ? ["rpm", "size", "color"] : ["packaging"];
+  if (media === "model_kit")
+    return metadata.kit_type === "lego"
+      ? ["grade", "subject", "scale", "techniques"]
+      : ["piece_count", "set_number"];
+  return [];
+}
 
 export function isMedia(key: unknown): key is Media {
   return typeof key === "string" && Object.hasOwn(mediaNames, key);
@@ -145,6 +194,16 @@ export function metadataFor(media: Media, value: unknown, reading = false): Meta
       (v === null || v === "box" || v === "case")
     )
       output.display_style = v;
+    else if (media === "vinyl" && key === "format" && (v === "cd" || v === "vinyl"))
+      output.format = v;
+    else if (media === "vinyl" && key === "packaging" && (v === null || validPackaging(v)))
+      output.packaging = v;
+    else if (media === "model_kit" && key === "kit_type" && (v === "lego" || v === "plastic_model"))
+      output.kit_type = v;
+    else if (media === "model_kit" && key === "piece_count" && (v === null || validPieceCount(v)))
+      output.piece_count = v;
+    else if (media === "model_kit" && key === "set_number" && (v === "" || validSetNumber(v)))
+      output.set_number = v;
     else if (media === "vinyl" && key === "has_obi" && typeof v === "boolean") output.has_obi = v;
     else if (
       media === "vinyl" &&
@@ -178,6 +237,7 @@ export function metadataFor(media: Media, value: unknown, reading = false): Meta
       output.techniques = v;
     else if (!reading) return;
   }
+  if (reading) for (const key of incompatibleKeys(media, output)) delete output[key];
   return output;
 }
 

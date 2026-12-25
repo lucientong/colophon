@@ -1,4 +1,11 @@
-import { isMedia, type Media, type Metadata, mediaNames, record } from "../shared/media.ts";
+import {
+  isMedia,
+  type Media,
+  type Metadata,
+  mediaKeywords,
+  mediaNames,
+  record,
+} from "../shared/media.ts";
 import { publicMetadata } from "../shared/public-media.ts";
 import type { SignatureFields } from "../shared/signatures.ts";
 
@@ -174,7 +181,9 @@ export function filterPublicBooks(
     const metadata = publicMetadata(book.media_type ?? "book", book.metadata);
     const content = fold(
       [
-        mediaNames[book.media_type ?? "book"],
+        ...mediaKeywords(book.media_type ?? "book", metadata),
+        metadata.piece_count && `${metadata.piece_count}颗`,
+        metadata.set_number && `#${metadata.set_number}`,
         ...Object.values(metadata).filter((value) => typeof value === "string"),
         book.media_type === "model_kit" ? [metadata.grade, metadata.scale].join("") : "",
         metadata.has_obi === undefined ? "" : metadata.has_obi ? "有侧标" : "无侧标",

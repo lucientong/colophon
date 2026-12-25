@@ -641,3 +641,154 @@
   font-size: clamp(9px, 7cqw, 16px);
   box-shadow: none;
 }
+
+/* Keep each field intact when possible. Spacing between fields never starts a line. */
+.metadata-line {
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 1em;
+}
+
+/* A CD keeps a square insert inside its clear hinge and narrow lips. */
+.public-frame.record-front[data-cd] {
+  width: 78%;
+}
+.record-sleeve[data-cd] .record-jacket {
+  width: min(52cqw, 51cqh);
+}
+.record-sleeve[data-cd][aria-pressed="true"] .record-jacket {
+  width: min(40cqw, 51cqh);
+}
+.record-sleeve[data-cd] .record-jacket:has([data-cd="jewel"]),
+.record-front[data-cd="jewel"] {
+  aspect-ratio: 1.08;
+}
+.record-jacket:has([data-cd="jewel"]) .record-disc {
+  inset-inline: 5.55%;
+}
+.record-sleeve[aria-pressed="true"] .record-jacket:has([data-cd="jewel"]) .record-disc {
+  /* The square disc is 96% of the jewel case's height. */
+  translate: 114.75% 0;
+}
+.record-sleeve[data-cd][aria-pressed="true"] .record-jacket::before {
+  content: "";
+  position: absolute;
+  inset: 94% -80% -4% 112%;
+  background: radial-gradient(ellipse closest-side, #130800b3, transparent);
+}
+.record-front[data-cd="jewel"] {
+  padding: 1.5% 1.5% 1.5% 9%;
+  border: 1px solid #cfdddfd1;
+  border-radius: 2px;
+  background: linear-gradient(120deg, #e7f1f2ad, #7b8a8c88 45%, #ffffffba);
+  box-shadow:
+    inset 0 0 0 1px #1e353c80,
+    0 2px 1px #424a4bb8,
+    0 4px 7px #150f0b88;
+}
+.record-front[data-cd="jewel"]::before {
+  content: "";
+  position: absolute;
+  inset: 1% auto 1% 1%;
+  width: 7%;
+  background:
+    repeating-linear-gradient(#f5ffff96 0 1px, #1827285e 1px 2px),
+    linear-gradient(90deg, #2f434b99, #fbffffab 40%, #4a6367cf);
+  border-inline: 1px solid #ffffff80;
+}
+.record-front[data-cd="jewel"] .record-obi {
+  left: 10%;
+}
+.record-front[data-cd] .object-photo {
+  object-fit: contain;
+}
+.record-disc[data-color="silver"] {
+  background: repeating-conic-gradient(
+    from 21deg,
+    #a3acb5,
+    #e7edef 22deg,
+    #fffdfa 28deg,
+    #9ba3ae 62deg,
+    #d4dce5 95deg,
+    #ebdae4 111deg,
+    #ffd2c1 115deg,
+    #fff6ad 119deg,
+    #c0f7ef 124deg,
+    #c4d4fe 129deg,
+    #d4c0df 134deg,
+    #e5eef7 144deg,
+    #a3acb5 180deg
+  );
+  mask: radial-gradient(closest-side, transparent 12%, #000 13%);
+  box-shadow:
+    inset 0 0 0 1px #62696e,
+    inset 0 0 0 3px #f6ffffab;
+}
+.record-disc[data-color="silver"]::before {
+  content: "";
+  width: 34%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    #485158 37%,
+    #e1ded69e 40% 79%,
+    #777e89 84%,
+    #ffffffb5 89%
+  );
+  border: 1px solid #657381;
+  outline: 1px solid #fffd;
+}
+
+/* Raised studs are reserved for the unillustrated face and the folded box edge. */
+.kit-case[data-studs] {
+  --studs:
+    radial-gradient(circle at 50% 45%, #ffffff0f 25%, #ffffff3b 29%, #0002 32%, transparent 35%),
+    radial-gradient(circle at 51% 53%, #1905015c 28%, transparent 37%);
+}
+.stud-plan {
+  display: flex;
+  height: 100%;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 2cqw;
+  padding: 6%;
+  background:
+    linear-gradient(transparent 19%, #741f11ef 20% 80%, transparent 81%), var(--studs),
+    linear-gradient(140deg, #b5462c, #792e20);
+  background-size:
+    cover,
+    10cqw 10cqw,
+    10cqw 10cqw,
+    cover;
+  color: #fff3d6;
+  text-shadow: 0 1px 3px #34130f;
+  text-align: center;
+}
+.stud-plan small,
+.stud-plan strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font: 600 9cqw / 1.25 var(--serif);
+}
+.stud-plan small {
+  font-size: 6cqw;
+  -webkit-line-clamp: 1;
+  letter-spacing: 0.12em;
+}
+.kit-case[data-studs][data-style="box"] .kit-plinth {
+  background:
+    linear-gradient(90deg, transparent, #303736 24% 76%, transparent), var(--studs), #303736;
+  background-size:
+    cover,
+    8cqw 8cqw,
+    8cqw 8cqw;
+  background-position: center;
+  text-shadow: 0 1px 4px #000;
+}

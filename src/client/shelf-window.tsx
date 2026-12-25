@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { mediaNames } from "../shared/media.ts";
+import { mediaLabel } from "../shared/media.ts";
 import { label } from "./exhibition.tsx";
 import type { PublicBook } from "./public-books.ts";
 import { PublicCover } from "./public-cover.tsx";
@@ -31,7 +31,9 @@ function byline(book: PublicBook, mixed: boolean) {
     game: [m?.platform, creator || label],
     figure: [m?.ip, m?.manufacturer || label, m?.line, creator],
     model_kit: [
-      [m?.grade, m?.scale].filter(Boolean).join(" "),
+      m?.kit_type === "lego"
+        ? m.set_number && `#${m.set_number}`
+        : [m?.grade, m?.scale].filter(Boolean).join(" "),
       m?.series,
       m?.manufacturer || label,
     ],
@@ -41,7 +43,7 @@ function byline(book: PublicBook, mixed: boolean) {
   return [
     ...new Set(
       [
-        mixed && mediaNames[type],
+        mixed && mediaLabel(type, m),
         ...attribution[type],
         book.edition_note || book.release_year,
       ].filter(Boolean),

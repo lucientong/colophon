@@ -29,10 +29,10 @@ import {
   isFormer,
 } from "../shared/books.ts";
 
-import { matchesCode } from "../shared/search.ts";
+import { kitNumber, matchesCode } from "../shared/search.ts";
 
 export const statusNames = {
-  owned: "已入库",
+  owned: "已拥有",
   lent: "已借出",
   preorder: "在途",
   wishlist: "心愿单",
@@ -78,7 +78,7 @@ export function copyStatus(book: Book) {
   if (book.media_type !== "model_kit" || book.status === "preorder" || book.status === "wishlist")
     return status;
   const progress = book.metadata?.build_status;
-  return `${status} · ${progress ? kitStatuses[progress] : "进度未登记"}`;
+  return `${status} · ${progress ? kitStatuses[progress] : "进度未记录"}`;
 }
 
 export function matchesKitProgress(book: Book, progress: string) {
@@ -202,14 +202,30 @@ export function indexBooks(items: unknown): Book[] {
 // Split the ranked results before filtering or paging. A copy on a later
 // page still counts, and a version from another ISBN never inflates ownership.
 export function groupMatches(books: Book[], query: string) {
-  if (!books[0] || !matchesCode(books[0], query)) return [{ heading: "", books }];
-  const next = books.findIndex((book) => !matchesCode(book, query));
+  if (!query.trim()) return [{ heading: "", books }];
+  const first = books.find((book) => matchesCode(book, query));
+  if (!first) return [{ heading: "", books }];
+  const matchingSets = new Set(
+    books.filter((book) => kitNumber(book) && matchesCode(book, query)).map(kitNumber),
+  );
+  const next = books.findIndex(
+    (book) => !matchesCode(book, query) && !matchingSets.has(kitNumber(book)),
+  );
+
+  const lego = first.metadata?.kit_type === "lego";
+  const heading = lego
+    ? "同条码或套装编号"
+    : first.media_type === "model_kit"
+      ? "同码模型"
+      : first.media_type === "vinyl"
+        ? "同码唱片"
+        : "同码藏书";
   return [
     {
-      heading: books[0].media_type === "model_kit" ? "同码模型" : "同码藏书",
+      heading,
       books: next < 0 ? books : books.slice(0, next),
     },
-    { heading: "其他版本", books: next < 0 ? [] : books.slice(next) },
+    { heading: lego ? "同系列" : "其他版本", books: next < 0 ? [] : books.slice(next) },
   ];
 }
 

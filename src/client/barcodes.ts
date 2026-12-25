@@ -18,6 +18,10 @@ export type PendingScan = Barcode & {
   lookupMode?: import("./lookup.tsx").Mode;
   writeWarning?: string;
   medium?: Media;
+  recordFormat?: "vinyl" | "cd";
+  // Mark when dispatched (even if aborted), so retrying free sources or reopening
+  // the editor cannot accidentally repeat a paid request.
+  paidFor?: (Media | "cd")[];
 };
 
 export function scanId(): string {

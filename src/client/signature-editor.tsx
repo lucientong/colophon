@@ -147,7 +147,7 @@ export function SignatureEditor({
         </button>
       </div>
       <div className="editor-content" key={editing ? "edit" : "list"}>
-        <p>《{book.title}》 · 仅馆主可见</p>
+        <p>《{book.title}》 · 仅自己可见</p>
         {!archive && !error && <p role="status">正在载入…</p>}
         {archive &&
           (editing ? (

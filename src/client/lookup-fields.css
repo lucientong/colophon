@@ -92,8 +92,36 @@
   font-size: 0.9rem;
   overflow-wrap: anywhere;
 }
-.lookup-guidance p {
+.lookup-guidance summary {
+  font-weight: 600;
+  cursor: pointer;
+  padding-block: 0.5rem;
+}
+.lookup-guidance .guidance-body {
+  max-height: min(10rem, 20dvh);
+  overflow: auto;
+  line-height: 1.6;
+}
+.guidance-body :is(h4, p, blockquote) {
+  margin: 0 0 0.35rem;
   white-space: pre-wrap;
+}
+.guidance-body blockquote {
+  padding-left: 0.6rem;
+  border-left: 2px solid var(--rule);
+}
+.guidance-point {
+  padding-left: 1.1rem;
+  position: relative;
+}
+.guidance-point::before {
+  content: "•";
+  position: absolute;
+  left: 0.15rem;
+  color: var(--accent);
+}
+.guidance-links {
+  white-space: nowrap;
 }
 .lookup-guidance a {
   display: inline-block;

@@ -21,7 +21,7 @@ export function ArtistFields({
       {artist.credit && artist.name !== artist.credit && <p>原署名 · {artist.credit}</p>}
       {suggestions.length > 0 && (
         <div>
-          <p>核对艺人后，可沿用馆内名称</p>
+          <p>核对艺人后，可沿用之前的名字</p>
           {suggestions.slice(0, 5).map((a) => (
             <button
               type="button"
@@ -34,7 +34,7 @@ export function ArtistFields({
         </div>
       )}
       <details>
-        <summary>署名与艺人别名 · 仅馆主可见</summary>
+        <summary>署名与艺人别名 · 仅自己可见</summary>
         <label>
           唱片原始署名
           <input
@@ -69,7 +69,7 @@ export function ArtistFields({
           />
         </label>
         <p>
-          「艺人」是公开展示名。再次扫码时，同一艺人 ID 只有一个馆内名称才会自动沿用。支持
+          「艺人」是公开展示名。再次扫码时，同一艺人 ID 在收藏中只对应一个名字时，才会自动沿用。支持
           Discogs、MusicBrainz 和 Wikidata。
         </p>
       </details>

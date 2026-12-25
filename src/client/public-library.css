@@ -110,6 +110,7 @@ main:has(.library) {
   text-align: left;
 }
 .catalog-art {
+  position: relative;
   width: 100%;
   aspect-ratio: 0.76;
   display: flex;
@@ -317,14 +318,14 @@ main:has(.library) {
 .catalog-window button[aria-current="true"] > strong {
   color: var(--accent);
 }
-.catalog-window button[aria-current="true"] > strong::before {
+.catalog-window button[aria-current="true"] > .catalog-art::after {
   content: "";
-  display: inline-block;
-  width: 0.36em;
-  height: 0.36em;
-  border-radius: 1px;
-  margin-right: 0.42em;
-  vertical-align: 0.15em;
+  position: absolute;
+  top: calc(100% + 1rem + 0.68em);
+  left: -0.74em;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
   background: #c14b31;
   transform: rotate(-6deg);
 }

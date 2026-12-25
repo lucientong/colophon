@@ -9,7 +9,14 @@ import {
   isFormer,
   parseIdentifier,
 } from "../shared/books.ts";
-import { isMedia, type Media, type Metadata, metadataFor, validTags } from "../shared/media.ts";
+import {
+  incompatibleKeys,
+  isMedia,
+  type Media,
+  type Metadata,
+  metadataFor,
+  validTags,
+} from "../shared/media.ts";
 import { editBatch, replaceGrants, replaceTags } from "./batch.ts";
 import {
   clearConsent,
@@ -280,6 +287,7 @@ books.post("/items", limit, async (c) => {
   const metadata = metadataFor(data.media, data.metadata === undefined ? {} : data.metadata);
   if (
     !metadata ||
+    incompatibleKeys(data.media, metadata).some((key) => Object.hasOwn(metadata, key)) ||
     (data.metadata !== undefined && !Object.keys(metadata).length) ||
     (data.media === "model_kit" &&
       (data.values.status ?? "owned") !== "owned" &&
@@ -435,10 +443,20 @@ async function edit(c: ItemContext) {
       )
     )
       return c.json({ error: "metadata_conflict" }, 409);
+    const updated = { ...known, ...metadata };
+    if (data.metadata !== undefined) {
+      const changes: Record<string, unknown> = { ...metadata };
+      for (const key of incompatibleKeys(row.media_type, updated)) {
+        if (Object.hasOwn(metadata, key)) return c.json({ error: "invalid_input" }, 400);
+        if (known && Object.hasOwn(known, key)) changes[key] = null;
+        delete updated[key];
+      }
+      patch = JSON.stringify(changes);
+    }
     if (
       row.media_type === "model_kit" &&
       (values.status ?? row.status) !== "owned" &&
-      hasKitProgress({ ...known, ...metadata })
+      hasKitProgress(updated)
     )
       return c.json({ error: "invalid_input" }, 400);
     if (data.status) {
@@ -466,7 +484,6 @@ async function edit(c: ItemContext) {
         return c.json({ item: book(result[1]?.results[0]) });
       }
     }
-    if (data.metadata !== undefined) patch = JSON.stringify(metadata);
   }
   const guard = `i.id = ? AND i.visibility='private' AND i.revision=?
     ${aliases ? `AND ${canSetAliases}` : ""}

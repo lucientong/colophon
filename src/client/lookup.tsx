@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { LookupCandidate, LookupResult, LookupSource } from "../shared/lookup.ts";
-import type { Media } from "../shared/media.ts";
+import type { Media, RecordFormat } from "../shared/media.ts";
 import { barcode } from "./barcodes.ts";
 import type { Session } from "./books.ts";
 import { JapanVinyl } from "./japan-vinyl.tsx";
@@ -16,7 +16,13 @@ export const networks = {
   product: ["UPCitemdb"],
 } as const;
 export type Mode = keyof typeof networks;
-export function sourcesFor(mode: Mode, session: Session): readonly LookupSource[] {
+export function sourcesFor(
+  mode: Mode,
+  session: Session,
+  recordFormat?: RecordFormat,
+): readonly LookupSource[] {
+  if (mode === "records" && recordFormat === "cd")
+    return session.discogs ? ["MusicBrainz", "Discogs"] : networks.vinyl;
   return mode === "records" && session.discogs ? [...networks.records, "Discogs"] : networks[mode];
 }
 
@@ -46,11 +52,12 @@ export async function requestLookup(
   signal: AbortSignal,
   onExpire: () => void,
   retrySources?: LookupSource[],
+  recordFormat?: RecordFormat,
 ): Promise<LookupResult> {
   const vinyl = media === "vinyl" || media === "records";
   const product = media === "product";
   const multi = media === "booksGoogle" || media === "books" || media === "records";
-  const sources = sourcesFor(media, session);
+  const sources = sourcesFor(media, session, recordFormat);
   const allowed = multi && retrySources ? retrySources : sources;
   if (
     !allowed.length ||
@@ -61,7 +68,7 @@ export async function requestLookup(
   const body = product
     ? { code: isbn }
     : {
-        [vinyl ? "vinyl" : "isbn"]: isbn,
+        [vinyl ? (recordFormat ?? "vinyl") : "isbn"]: isbn,
         ...(multi
           ? {
               multi: true,
@@ -82,9 +89,21 @@ export async function requestGemini(
   session: Session,
   signal: AbortSignal,
   onExpire: () => void,
+  recordFormat?: RecordFormat,
 ) {
   if (!session.gemini) throw new Error("not configured");
-  return query("gemini", { code, media }, ["Gemini"], session, signal, onExpire);
+  return query(
+    "gemini",
+    {
+      code,
+      media,
+      ...(media === "vinyl" && recordFormat === "cd" ? { format: recordFormat } : {}),
+    },
+    ["Gemini"],
+    session,
+    signal,
+    onExpire,
+  );
 }
 
 async function query(
@@ -122,14 +141,14 @@ async function query(
   return result;
 }
 
-export function DiscogsLink({ code }: { code: string }) {
+export function DiscogsLink({ code, recordFormat }: { code: string; recordFormat?: RecordFormat }) {
   if (!/^\d{13}$/.test(code)) return null;
   return (
     <a
       className="discogs-lookup"
       target="_blank"
       rel="noreferrer noopener"
-      href={`https://www.discogs.com/search/?type=release&barcode=${code}`}
+      href={`https://www.discogs.com/search/?type=release&barcode=${code}${recordFormat === "cd" ? "&format=CD" : ""}`}
     >
       在 Discogs 核对发行版 ↗
     </a>
@@ -149,6 +168,7 @@ export function sourceLink(source: LookupSource, url: string | undefined, isbn: 
 }
 
 function CatalogLookup({
+  recordFormat,
   session,
   onExpire,
   completion,
@@ -157,6 +177,7 @@ function CatalogLookup({
   session: Session;
   onExpire: () => void;
   completion: Completion;
+  recordFormat?: RecordFormat;
   disabled: boolean;
 }) {
   const [catalog, setCatalog] = useState("");
@@ -189,7 +210,7 @@ function CatalogLookup({
     try {
       const data = await query(
         "discogs",
-        { catalog: value },
+        { catalog: value, ...(recordFormat === "cd" ? { format: recordFormat } : {}) },
         ["Discogs"],
         session,
         controller.signal,
@@ -296,6 +317,7 @@ function CatalogLookup({
 }
 
 export function Lookup({
+  recordFormat,
   isbn,
   session,
   onExpire,
@@ -307,6 +329,7 @@ export function Lookup({
   session: Session;
   onExpire: () => void;
   completion: Completion;
+  recordFormat?: RecordFormat;
   disabled: boolean;
   canQuery: boolean;
 }) {
@@ -334,7 +357,10 @@ export function Lookup({
     latest.current = completion.receive;
   });
   useEffect(() => () => request.current?.abort(), []);
-  const report = result && lookupNote(result);
+  const report =
+    result &&
+    (!result.guidance || result.attempts?.some((attempt) => attempt.source !== "Gemini")) &&
+    lookupNote(result);
 
   function matches(form: HTMLFormElement) {
     const field = form.elements.namedItem("identifier_value");
@@ -349,7 +375,15 @@ export function Lookup({
     setLoading(true);
     setMessage("");
     try {
-      const next = await requestLookup(mode, isbn, session, controller.signal, onExpire);
+      const next = await requestLookup(
+        mode,
+        isbn,
+        session,
+        controller.signal,
+        onExpire,
+        undefined,
+        recordFormat,
+      );
       if (controller.signal.aborted || session.signal.aborted) return;
       if (!matches(form)) return setMessage("条码已更改，未填入资料。");
       const added = latest.current(form, next);
@@ -360,7 +394,9 @@ export function Lookup({
           next.attempts?.some((a) => a.status !== "missing")
             ? "部分来源未能完成查询，可重试或手填。"
             : vinyl
-              ? "未查到同码黑胶，可手动填写。"
+              ? recordFormat === "cd"
+                ? "未查到同码 CD，可手动填写。"
+                : "未查到同码黑胶，可手动填写。"
               : "未查到书目，请手动填写。",
         );
     } catch {
@@ -377,22 +413,28 @@ export function Lookup({
       {canQuery && !borrowed && !hideQuery && (
         <div className="lookup-query">
           <p>
-            查询会将{vinyl ? "条码" : " ISBN"} {isbn} 发送给 {sourcesFor(mode, session).join("、")}
+            查询会将{vinyl ? "条码" : " ISBN"} {isbn} 发送给{" "}
+            {sourcesFor(mode, session, recordFormat).join("、")}
             ，仅填入空白项。
           </p>
           <div className="lookup-actions">
-            <label className="media-check">
-              <input
-                type="checkbox"
-                checked={multi}
-                disabled={loading || disabled}
-                onChange={(e) => {
-                  setMulti(e.target.checked);
-                  if (!e.target.checked) setGoogle(false);
-                }}
-              />
-              同时查 Wikidata{vinyl && session.discogs && "、Discogs"}
-            </label>
+            {(recordFormat !== "cd" || session.discogs) && (
+              <label className="media-check">
+                <input
+                  type="checkbox"
+                  checked={multi}
+                  disabled={loading || disabled}
+                  onChange={(e) => {
+                    setMulti(e.target.checked);
+                    if (!e.target.checked) setGoogle(false);
+                  }}
+                />
+                同时查{" "}
+                {sourcesFor(vinyl ? "records" : "books", session, recordFormat)
+                  .slice(1)
+                  .join("、")}
+              </label>
+            )}
             {!vinyl && session.googleBooks && (
               <label className="media-check">
                 <input
@@ -412,22 +454,29 @@ export function Lookup({
               disabled={loading || disabled}
               onClick={(e) => void lookup(e.currentTarget.form)}
             >
-              {loading ? "查询中…" : vinyl ? "查询黑胶" : "查询书目"}
+              {loading
+                ? "查询中…"
+                : vinyl
+                  ? recordFormat === "cd"
+                    ? "查询 CD"
+                    : "查询黑胶"
+                  : "查询书目"}
             </button>
           </div>
           <p role="status">{message}</p>
         </div>
       )}
-      {vinyl && !session.discogs && <DiscogsLink code={isbn} />}
+      {vinyl && !session.discogs && <DiscogsLink recordFormat={recordFormat} code={isbn} />}
       {vinyl && session.discogs && (
         <CatalogLookup
+          recordFormat={recordFormat}
           session={session}
           onExpire={onExpire}
           completion={completion}
           disabled={loading || disabled}
         />
       )}
-      {vinyl && isbn && (
+      {vinyl && recordFormat !== "cd" && isbn && (
         <JapanVinyl key={isbn} code={isbn} completion={completion} disabled={disabled || loading} />
       )}
       {result?.guidance && <SearchEntry result={result} />}

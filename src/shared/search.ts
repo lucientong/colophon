@@ -1,6 +1,6 @@
 import Fuse from "fuse.js";
 import { type Book, isFormer, normalizeIdentifier } from "./books.ts";
-import { kitStatuses, kitTechniques } from "./media.ts";
+import { kitStatuses, kitTechniques, mediaKeywords } from "./media.ts";
 
 function fold(text: string) {
   return text.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, "");
@@ -22,9 +22,15 @@ function bookCode(book: Book) {
   return code(book.identifier_norm || book.identifier_value || "");
 }
 
+export function kitNumber(book: Book) {
+  return book.media_type === "model_kit" && book.metadata?.kit_type === "lego"
+    ? fold(book.metadata.set_number ?? "")
+    : "";
+}
+
 export function matchesCode(book: Book, query: string) {
   const key = code(query);
-  return !!key && key === bookCode(book);
+  return !!key && (key === bookCode(book) || kitNumber(book) === fold(query));
 }
 
 function indexBook(book: Book) {
@@ -63,6 +69,7 @@ function indexBook(book: Book) {
       book.shelf_slot_code,
       book.shelf_slot_name,
       ...(book.tags ?? []),
+      ...mediaKeywords(book.media_type, book.metadata),
       ...Object.values(book.metadata ?? {}).filter((v): v is string => typeof v === "string"),
       book.metadata?.build_status ? kitStatuses[book.metadata.build_status] : "",
       ...(book.metadata?.techniques ?? []).map((key) => kitTechniques[key]),
@@ -74,6 +81,8 @@ function indexBook(book: Book) {
   return {
     book,
     code: bookCode(book),
+    setNumber: kitNumber(book),
+    theme: book.metadata?.kit_type === "lego" ? fold(book.metadata.series ?? "") : "",
     titles,
     creator,
     artists,
@@ -101,19 +110,30 @@ export function createBookSearch(books: Book[]) {
     const text = fold(query);
     if (!text) return books;
     const key = code(query);
-    const copies = rows.filter((row) => row.code === key);
+    const copies = rows.filter((row) => row.code === key || row.setNumber === text);
     if (copies.length) {
+      // A second box may have a regional barcode or just the set number.
+      const numbers = new Set(copies.map((copy) => copy.setNumber).filter(Boolean));
+      if (numbers.size)
+        copies.push(
+          ...rows.filter(
+            (row) => row.code !== key && row.setNumber !== text && numbers.has(row.setNumber),
+          ),
+        );
+      const matched = new Set(copies);
       // A shared title alone is weak evidence if both authors are known and disagree.
       const versions = rows.filter(
         (row) =>
-          row.code !== key &&
+          !matched.has(row) &&
           copies.some(
             (copy) =>
               copy.book.media_type === row.book.media_type &&
-              (copy.subject && row.subject
-                ? copy.subject === row.subject
-                : (!copy.creator || !row.creator || copy.creator === row.creator) &&
-                  row.titles.some((title) => copy.titles.includes(title))),
+              (copy.book.metadata?.kit_type === "lego" || row.book.metadata?.kit_type === "lego"
+                ? !!copy.theme && copy.theme === row.theme
+                : copy.subject && row.subject
+                  ? copy.subject === row.subject
+                  : (!copy.creator || !row.creator || copy.creator === row.creator) &&
+                    row.titles.some((title) => copy.titles.includes(title))),
           ),
       );
       return [

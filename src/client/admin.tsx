@@ -102,7 +102,7 @@ export function Admin() {
     <section className="admin" aria-live="polite">
       <img className="study" src={study} alt="" width={560} height={308} />
       <h1>书房管理</h1>
-      {status === "checking" && <p>正在验证馆主身份…</p>}
+      {status === "checking" && <p>正在验证身份…</p>}
       {status === "leaving" && <p>正在退出…</p>}
       {status === "expired" && (
         <p>
