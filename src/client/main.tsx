@@ -13,6 +13,18 @@ import { parseTheme, readTheme, remember } from "./preferences.ts";
 import { PublicLibrary } from "./public-library.tsx";
 import "./style.css";
 
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener(
+    "load",
+    () => {
+      navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {
+        // Installation is optional. The ordinary online app remains available.
+      });
+    },
+    { once: true },
+  );
+}
+
 const initialTheme = readTheme();
 document.documentElement.dataset.theme = initialTheme;
 
@@ -27,6 +39,11 @@ function Header() {
         <img src="/seal.svg" alt="" width="36" height="36" />
         藏印 <span lang="en">Colophon</span>
       </Link>
+      {window.matchMedia("(display-mode: standalone)").matches && location.pathname === "/" && (
+        <a href="/admin/scan" className="home-scan">
+          扫码
+        </a>
+      )}
       <button type="button" onClick={() => about.current?.showModal()} aria-haspopup="dialog">
         关于书房
       </button>

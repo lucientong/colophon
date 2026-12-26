@@ -102,3 +102,25 @@ test("only explicit preview builds can use external Access settings", (t) => {
     assert.throws(() => withOrigin(invalid), /external/);
   }
 });
+
+test("the production worker must use an isolated database and private bucket", () => {
+  const build = () => config({ mode: "cf-production", isPreview: false });
+  delete process.env.PREVIEW_ENABLE_WORKERS_DEV;
+  delete process.env.PREVIEW_SECRETS_FILE;
+  process.env.PRODUCTION_ACCOUNT_ID = "1".repeat(32);
+  process.env.PRODUCTION_D1_ID = "11111111-2222-4000-8000-000000000000";
+  delete process.env.PREVIEW_D1_ID;
+  assert.throws(build, /PREVIEW_D1_ID/);
+  process.env.PREVIEW_D1_ID = process.env.PRODUCTION_D1_ID;
+  assert.throws(build, /Unsafe/);
+  process.env.PREVIEW_D1_ID = "21111111-2222-4000-8000-000000000000";
+  const worker = build().worker;
+  assert.equal(worker?.name, "colophon-production");
+  assert.equal(worker?.workersDev, false);
+  assert.equal(worker?.previewUrls, false);
+  assert.equal(worker?.env.DISCOGS_TOKEN?.type, "secret");
+  assert.notDeepEqual(
+    worker?.env.PHOTOS,
+    config({ mode: "cf-local", isPreview: false }).worker?.env.PHOTOS,
+  );
+});

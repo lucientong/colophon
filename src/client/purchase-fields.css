@@ -1,0 +1,26 @@
+.purchase-fields {
+  border-top: 1px solid var(--rule);
+  margin-top: 1rem;
+}
+.purchase-fields summary {
+  color: var(--accent);
+  cursor: pointer;
+  padding: 0.8rem 0;
+  font-size: 14px;
+}
+.book-editor .purchase-fields fieldset {
+  margin: 0;
+}
+.purchase-fields input[type="date"] {
+  min-width: 0;
+  max-width: 100%;
+}
+.purchase-fields small {
+  color: var(--soft);
+  line-height: 1.6;
+}
+@media (max-width: 420px) {
+  .purchase-fields .book-pair:first-of-type {
+    grid-template-columns: minmax(0, 1fr) 6rem;
+  }
+}

@@ -50,7 +50,7 @@ export function scanMedium(entry: PendingScan) {
     : type;
 }
 
-function patchFor(entry: PendingScan, lookup: LookupResult): Partial<PendingScan> {
+export function patchFor(entry: PendingScan, lookup: LookupResult): Partial<PendingScan> {
   const { rows, draft } = reviewLookup(entry.medium ?? "other", lookup);
   if (!entry.medium) delete draft.media_type;
   const note = lookupNote(lookup);

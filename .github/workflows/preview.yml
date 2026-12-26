@@ -24,7 +24,7 @@ jobs:
       queue: max
     environment:
       name: colophon-preview
-      url: https://colophon.dkbirdo.com
+      url: https://colophon-preview.dkbirdo.com
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -68,4 +68,4 @@ jobs:
           : "${CLOUDFLARE_API_TOKEN:?Missing preview token}"
           node_modules/.bin/cf deploy --prebuilt --no-provision --message "$GITHUB_SHA"
       - name: Check anonymous access
-        run: node --experimental-strip-types scripts/smoke-preview.ts
+        run: node --experimental-strip-types scripts/smoke-preview.ts --preview

@@ -1,20 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { LookupCandidate, LookupResult, LookupSource } from "../shared/lookup.ts";
 import type { Media, RecordFormat } from "../shared/media.ts";
+import { networks } from "../shared/scan-batches.ts";
 import { barcode } from "./barcodes.ts";
 import type { Session } from "./books.ts";
 import { JapanVinyl } from "./japan-vinyl.tsx";
 import { type Completion, fieldName } from "./lookup-fields.tsx";
 import { SearchEntry } from "./search-entry.tsx";
 
-export const networks = {
-  book: ["Open Library"],
-  vinyl: ["MusicBrainz"],
-  booksGoogle: ["Open Library", "Wikidata", "Google Books"],
-  books: ["Open Library", "Wikidata"],
-  records: ["MusicBrainz", "Wikidata"],
-  product: ["UPCitemdb"],
-} as const;
+export { networks };
 export type Mode = keyof typeof networks;
 export function sourcesFor(
   mode: Mode,

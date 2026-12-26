@@ -1,0 +1,80 @@
+.media-filters select.tag-active {
+  color: var(--accent);
+  border-color: currentColor;
+}
+.chosen-tags,
+.tag-chips,
+.tag-rule,
+.book-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.48rem;
+  min-width: 0;
+}
+.chosen-tags {
+  grid-column: 1 / -1;
+  padding: 0.2rem 0;
+}
+.bookshelf .chosen-tags button,
+.bookshelf .book-tags button {
+  min-height: 36px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 0.35rem;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.bookshelf .tag-chips button {
+  color: var(--accent);
+  gap: 0.45rem;
+  border: 1px solid var(--rule);
+  padding-inline: 0.7rem;
+  border-radius: 1.2rem;
+  background: var(--surface);
+}
+.tag-chips span:first-child {
+  min-width: 0;
+  text-align: left;
+}
+.tag-rule {
+  gap: 0;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-bottom: 1px solid var(--rule);
+}
+.bookshelf .tag-rule button {
+  color: var(--soft);
+  border-bottom: 2px solid transparent;
+}
+.bookshelf .tag-rule [aria-pressed="true"] {
+  color: var(--accent);
+  border-color: currentColor;
+}
+.bookshelf button.tag-clear {
+  margin-inline-start: auto;
+  color: var(--soft);
+  font-size: 13px;
+}
+.book-tags {
+  margin: -0.85rem 0 0.7rem calc(58px + 1.15rem);
+}
+.bookshelf .book-tags button {
+  color: var(--accent);
+  padding: 0 0.18rem;
+  font-size: 13px;
+}
+.bookshelf .book-tags button:hover,
+.bookshelf .tag-clear:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (max-width: 560px) {
+  .book-tags {
+    margin-inline-start: calc(48px + 0.7rem);
+  }
+  .tag-chips {
+    flex-basis: 100%;
+  }
+}

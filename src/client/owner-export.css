@@ -1,0 +1,46 @@
+.owner-export[open] {
+  display: flex;
+  flex-direction: column;
+  max-height: 90dvh;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.owner-export .editor-content {
+  display: grid;
+  gap: 0.9rem;
+}
+.owner-export p {
+  margin: 0;
+}
+.owner-export .export-warning {
+  color: var(--soft);
+  padding-inline-start: 0.7rem;
+  border-inline-start: 2px solid var(--accent);
+}
+.export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+.owner-export small {
+  color: var(--soft);
+  font-size: 13px;
+}
+.owner-export summary {
+  cursor: pointer;
+  padding-block: 0.75rem;
+  color: var(--accent);
+  border-block-start: 1px solid var(--rule);
+}
+.owner-export .export-file {
+  display: grid;
+  width: 100%;
+  text-align: left;
+  padding: 0.6rem 0;
+  overflow-wrap: anywhere;
+  border-block-end: 1px solid var(--rule);
+}
+.owner-export .export-file small {
+  color: var(--accent);
+}

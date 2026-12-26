@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 
-const origin = "https://colophon.dkbirdo.com";
+const origin = process.argv.includes("--preview")
+  ? "https://colophon-preview.dkbirdo.com"
+  : "https://colophon.dkbirdo.com";
 
 function denied(response: Response) {
   if (response.status === 403) return true;
@@ -80,6 +82,9 @@ export async function smoke(html: string, request = fetch, retryMs = 5000) {
     "/api/admin/scan/product",
     "/api/admin/scan/gemini",
     "/api/admin/scan/clue",
+    "/api/admin/scan/batch",
+    "/api/admin/scan/cover",
+    "/api/admin/export",
     "/api/admin/scan/discogs",
   ]) {
     await check(path, denied);

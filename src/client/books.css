@@ -654,7 +654,7 @@ main:has(.bookshelf) {
   margin-block: 0.6rem;
   align-items: center;
 }
-.bookshelf .batch-bar button {
+.bookshelf .batch-bar > button {
   background: var(--surface);
   border: 1px solid var(--rule);
   border-radius: 6px;
@@ -662,7 +662,12 @@ main:has(.bookshelf) {
   padding-inline: clamp(0.35rem, 1.5vw, 1rem);
   white-space: nowrap;
 }
-.bookshelf .batch-bar button:where(:enabled:hover) {
+@media (max-width: 340px) {
+  .bookshelf .batch-bar > button {
+    padding-inline: 3px;
+  }
+}
+.bookshelf .batch-bar > button:where(:enabled:hover) {
   border-color: var(--accent);
   color: var(--accent);
 }

@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { owner } from "./owner.mjs";
+
+test("tag links, union, intersection and existing filters share the owner's list", async (t) => {
+  const { page, origin, db, click, errors } = await owner(t);
+  db.exec(`INSERT INTO tags(id,name) VALUES ('a','近代史'),('b','个人传记'),('c','文革');
+ INSERT INTO item_tags VALUES ('back','a'),('back','b'),('back','c'),('front','a'),('other','b')`);
+  await page.goto(`${origin}/admin`);
+  const labels = page.getByRole("combobox", { name: "标签", exact: true });
+  const names = () => page.locator(".book-entry .book-info strong").allTextContents();
+  await page.locator(".book-entry").first().waitFor();
+  await page.getByRole("button", { name: "筛选标签 · 文革" }).click();
+  assert.deepEqual(await names(), ["潮汐手记"]);
+  await click("移除筛选 · 文革");
+  await labels.selectOption("个人传记");
+  assert.equal((await names()).length, 2);
+  await labels.selectOption("近代史");
+  assert.equal((await names()).length, 3);
+  await click("同时包含");
+  assert.deepEqual(await names(), ["潮汐手记"]);
+  await labels.selectOption("文革");
+  assert.deepEqual(await names(), ["潮汐手记"]);
+  await page.getByRole("combobox", { name: "媒介", exact: true }).selectOption("book");
+  await click("任一标签");
+  assert.deepEqual(await names(), ["潮汐手记"]);
+  await page.setViewportSize({ width: 320, height: 720 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await click("清空标签筛选");
+  assert.deepEqual(await names(), ["潮汐手记"]);
+  await page.getByRole("combobox", { name: "媒介", exact: true }).selectOption("");
+  assert.equal((await names()).length, 3);
+  assert.deepEqual(errors, []);
+});

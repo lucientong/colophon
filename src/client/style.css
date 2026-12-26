@@ -202,3 +202,26 @@ button:hover,
 a:hover {
   color: var(--accent);
 }
+
+@media (display-mode: standalone) {
+  header {
+    padding-top: env(safe-area-inset-top);
+  }
+  footer {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+  .book-editor .editor-bottom {
+    padding-bottom: max(0.85rem, env(safe-area-inset-bottom));
+  }
+}
+
+.home-scan {
+  color: var(--accent);
+  padding: 0.6rem;
+  font-size: 14px;
+}
+@media (max-width: 450px) {
+  header:has(.home-scan) .brand span {
+    display: none;
+  }
+}

@@ -80,7 +80,7 @@ function loadData(db, bytes) {
       db.prepare(`SELECT count(*) AS n FROM ${name}`).get().n,
     ]),
   );
-  check(counts.items > 0);
+  // Empty catalogs are valid too. Pack checks every source count below.
   return counts;
 }
 

@@ -26,13 +26,16 @@ import {
 } from "./books.ts";
 import { BookEditor, type Selection } from "./editor.tsx";
 import { statusSummary } from "./lifecycle.tsx";
+import { OwnerExport } from "./owner-export.tsx";
 import { readOwnerView, remember } from "./preferences.ts";
 import { MediaShell } from "./public-media-display.tsx";
 import type { Library } from "./scan-catalog.tsx";
 import type { Mode } from "./scan-lookup.ts";
+import { useScanSync } from "./scan-sync.ts";
 import { Scanner } from "./scanner.tsx";
 import { ShelfSlots, type SlotStart } from "./shelf-slots.tsx";
 import study from "./study.svg";
+import { emptyTags, matchesTags, TagFilter } from "./tag-filter.tsx";
 import "./books.css";
 
 const OwnerShowcase = lazy(() => import("./owner-showcase.tsx"));
@@ -50,6 +53,7 @@ type Index = {
 };
 
 type EntryProps = {
+  byTag: (tag: string) => void;
   book: Book;
   select: (selection: Selection) => void;
   returnLoan: (book: Book) => Promise<void>;
@@ -94,7 +98,7 @@ function BookSpine({ book, active, pick }: { book: Book; active: boolean; pick: 
   );
 }
 
-function BookRow({ book, select, returnLoan }: EntryProps) {
+function BookRow({ book, select, returnLoan, byTag }: EntryProps) {
   const [returning, setReturning] = useState(false);
   const canReceive = book.status === "preorder" || book.status === "wishlist";
   const former = isFormer(book.status);
@@ -161,7 +165,6 @@ function BookRow({ book, select, returnLoan }: EntryProps) {
               </span>
             </>
           )}
-          {book.tags?.length && <span>{book.tags.map((tag) => `#${tag}`).join(" ")}</span>}
           <span>
             {[
               mediaLabel(book.media_type, book.metadata),
@@ -202,6 +205,20 @@ function BookRow({ book, select, returnLoan }: EntryProps) {
           {statusNames[book.status]}
         </span>
       </button>
+      {book.tags?.length ? (
+        <div className="book-tags">
+          {book.tags.map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-label={`筛选标签 · ${name}`}
+              onClick={() => byTag(name)}
+            >
+              #{name}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {book.status === "lent" && (
         <button
           type="button"
@@ -255,7 +272,7 @@ export default function Bookshelf({
   const [kitFilter, setKitFilter] = useState("");
   const [region, setRegion] = useState("");
   const [signed, setSigned] = useState("");
-  const [tag, setTag] = useState("");
+  const [tags, setTags] = useState(emptyTags);
   const [query, setQuery] = useState("");
   const searchField = useRef<HTMLInputElement>(null);
   const [limit, setLimit] = useState(batchSize);
@@ -270,6 +287,7 @@ export default function Bookshelf({
   const [scanMode, setScanMode] = useState<Mode | "">("");
   const [scanReport, setScanReport] = useState("");
   const [pending, setPending] = useState<PendingScan[]>([]);
+  const scanSync = useScanSync(session, onExpire, pending, setPending);
   const [slots, setSlots] = useState<SlotStart>();
   const [selection, select] = useState<Selection>();
   const [message, setMessage] = useState("");
@@ -327,7 +345,7 @@ export default function Bookshelf({
     setSubtype("");
     setSigned("");
     setRegion("");
-    setTag("");
+    setTags(emptyTags);
     setBatch(undefined);
     select(undefined);
     setIndex(undefined);
@@ -352,7 +370,8 @@ export default function Bookshelf({
           : coverSaved
             ? "已保存收藏和私密封面"
             : `已保存《${book.title}》`;
-      if (scanning && selection?.mode === "new" && !scan) setScanReport(summary);
+      if (scanning && selection?.mode === "new" && (!scan || coverSaved !== undefined))
+        setScanReport(summary);
       announce(summary);
     }
     refresh();
@@ -407,7 +426,7 @@ export default function Bookshelf({
                 ? (book.metadata?.format ?? "vinyl")
                 : (book.metadata?.kit_type ?? "plastic_model")) === subtype) &&
             (!region || book.region === region) &&
-            (!tag || book.tags?.includes(tag)) &&
+            matchesTags(tags, book.tags) &&
             (!signed || (signed === "yes") === book.signer_names.length > 0),
         );
       const results = kitFilter
@@ -418,7 +437,7 @@ export default function Bookshelf({
     } catch {
       return;
     }
-  }, [index, query, media, region, tag, signed, kitFilter, subtype]);
+  }, [index, query, media, region, tags, signed, kitFilter, subtype]);
   const results = matches?.results;
   const searching = !!query.trim();
   const filtered = results?.filter((book) => inFilter(book, filter, searching)) ?? [];
@@ -600,20 +619,15 @@ export default function Bookshelf({
           <option value="yes">有亲签</option>
           <option value="no">无亲签</option>
         </select>
-        <select
+        <TagFilter
+          value={tags}
+          options={index?.tags}
           disabled={!results}
-          aria-label="标签"
-          value={tag}
-          onChange={(e) => {
-            setTag(e.target.value);
+          change={(next) => {
+            setTags(next);
             changeFilter(filter);
           }}
-        >
-          <option value="">全部标签</option>
-          {index?.tags.map((v) => (
-            <option key={v}>{v}</option>
-          ))}
-        </select>
+        />
         {(media === "model_kit" || media === "vinyl") && (
           <div className="kit-filters">
             <select
@@ -715,6 +729,7 @@ export default function Bookshelf({
         >
           批量修改
         </button>
+        <OwnerExport session={session} onExpire={onExpire} />
       </div>
       {batch && (
         <BatchEditor
@@ -755,7 +770,7 @@ export default function Bookshelf({
                   查看全部状态
                 </button>
               </>
-            ) : query.trim() || media || region || signed || tag ? (
+            ) : query.trim() || media || region || signed || tags.selected.length ? (
               <>
                 <h2>未找到匹配记录</h2>
                 <p>试试其他名称、款式或筛选条件。</p>
@@ -812,6 +827,11 @@ export default function Bookshelf({
                           />
                         ) : (
                           <BookRow
+                            byTag={(name) => {
+                              setTags({ selected: [name], all: false });
+                              changeFilter(filter);
+                              searchField.current?.scrollIntoView({ block: "start" });
+                            }}
                             key={book.id}
                             book={book}
                             select={select}
@@ -837,6 +857,8 @@ export default function Bookshelf({
         ))}
       {scanning && index && !slots && !selection && (
         <Scanner
+          key={scanSync.generation}
+          sync={scanSync}
           smart={scanSmart}
           setSmart={setScanSmart}
           mode={scanMode}

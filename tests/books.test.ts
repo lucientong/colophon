@@ -4,11 +4,13 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
 import { knownArtists } from "../src/client/artists.ts";
 import { copyBook, publicBookFields } from "../src/client/books.ts";
+import { collectData, collectionCsv, downloads } from "../src/client/export-data.ts";
 import { app } from "../src/server/app.ts";
 import { books } from "../src/server/books.ts";
 import { type Book, normalizeIdentifier, parseIdentifier } from "../src/shared/books.ts";
 import { referenceRows } from "../src/shared/catalog.ts";
 import { progress } from "../src/shared/media.ts";
+import { formatAmount, minorUnits } from "../src/shared/purchase.ts";
 import { createBookSearch } from "../src/shared/search.ts";
 
 let db: DatabaseSync;
@@ -1121,4 +1123,132 @@ test("historical copies are searchable after current copies and still block unat
   assert.equal(copy.status, "owned");
   assert.equal(copy.lifecycle, undefined);
   assert.deepEqual((await (await request("GET", `/items/${former.id}`)).json()).item, former);
+});
+
+test("purchase amounts remain outside search, copying, private catalogue, and public metadata", async () => {
+  const purchase = {
+    currency: "HKD",
+    price_minor: 1999,
+    shipping_minor: 0,
+    date: "2024-02-29",
+    channel: "冬日旧店",
+    place: "海角街",
+  };
+  const row = await add({ purchase, title: "青色地图" });
+  const path = `/items/${row.id}`;
+  const purchaseRead = async () =>
+    (await (await request("GET", `${path}/purchase`)).json()).purchase;
+  assert.deepEqual(await purchaseRead(), purchase);
+  for (const url of ["/export?page=0", `${path}/purchase`]) {
+    const res = await app.request(`/api/admin${url}`);
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.get("cache-control"), "no-store");
+  }
+  assert.equal("purchase" in row, false);
+  assert.equal("purchase" in copyBook(row), false);
+  assert.equal("purchase" in publicBookFields(row), false);
+  await request("PATCH", path, { revision: 1, title: "红色地图" });
+  assert.deepEqual(await purchaseRead(), purchase);
+  for (const invalid of [
+    null,
+    { currency: "USD", price_minor: 2.5 },
+    { currency: "ABC" },
+    { currency: "CNY", shipping_minor: -1 },
+    { currency: "JPY", date: "2023-02-29" },
+    { currency: "CNY", price_minor: Number.MAX_SAFE_INTEGER + 1 },
+    { currency: "CNY", price: "32" },
+    { currency: "CNY", place: "x".repeat(161) },
+  ]) {
+    await request("PATCH", path, { revision: 2, purchase: invalid }, 400);
+  }
+  await request("PATCH", path, { revision: 1, purchase: { currency: "JPY" } }, 409);
+  assert.deepEqual(await purchaseRead(), purchase);
+  await request("PATCH", path, {
+    revision: 2,
+    visibility: "public",
+    confirm_public: true,
+    publish_signer: false,
+  });
+  for (const url of ["/index", "/items", path]) {
+    assert.doesNotMatch(
+      await (await request("GET", url)).text(),
+      /HKD|acquired|purchase|冬日旧店|海角街/,
+    );
+    const res = await app.request(`/api/public${url}`, {}, { DB });
+    assert.equal(res.status, 200);
+    assert.doesNotMatch(await res.text(), /HKD|acquired|purchase|冬日旧店|海角街/);
+  }
+  assert.deepEqual(await purchaseRead(), purchase);
+  await request("PATCH", path, { revision: 3, purchase: { currency: "CNY" } }, 409);
+  await request("PATCH", path, { revision: 3, visibility: "private" });
+  await request("PATCH", path, {
+    revision: 4,
+    purchase: { currency: "CNY" },
+    status: "sold",
+    lifecycle: { amount_minor: 0 },
+  });
+  assert.deepEqual(await purchaseRead(), { currency: "CNY" });
+  assert.deepEqual((await (await request("GET", path)).json()).item.lifecycle, { amount_minor: 0 });
+});
+
+test("owner export paginates records and keeps photos and signatures linked without raw data or object keys", async () => {
+  const row = await add({ purchase: { currency: "JPY", price_minor: 2800 }, signer_name: "山海" });
+  db.exec(`INSERT INTO shelf_slots(id,code,name,photo_r2_key) VALUES ('s1','A','展示柜','hidden-r2');
+    INSERT INTO item_images(id,item_id,image_type,r2_key,thumb_r2_key) VALUES ('photo','${row.id}','cover','hidden-cover','hidden-thumb');
+    INSERT INTO ingestion_drafts(id,batch_id,source_type,parsed_payload) VALUES ('draft','batch','barcode','{"title":"hidden-draft"}');
+    UPDATE items SET extra_metadata='{"unrecognized":"hidden-private"}', source_ref='hidden-key';
+    WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<101)
+    INSERT INTO items(id,media_type,title) SELECT 'test-'||x,'book','书'||x FROM n;`);
+  const data = await collectData(
+    (path) => request("GET", path.slice("/api/admin".length)),
+    () => {},
+  );
+  assert.equal(data.items.length, 102);
+  assert.equal(data.shelves.length, 1);
+  assert.equal(data.signatures[0]?.item_id, row.id);
+  assert.equal(data.signatures[0]?.signer_name, "山海");
+  assert.deepEqual(data.items.find((i) => i.id === row.id)?.purchase, {
+    currency: "JPY",
+    price_minor: 2800,
+  });
+  assert.equal(data.images[0]?.item_id, row.id);
+  assert.equal(downloads(data).length, 2);
+  assert.doesNotMatch(JSON.stringify(data), /hidden-|r2_key|source_ref|extra_metadata/);
+  await request("GET", "/export?page=-1", undefined, 400);
+  await assert.rejects(
+    collectData(
+      async (path) => {
+        const res = await request("GET", path.slice("/api/admin".length));
+        if (path.endsWith("page=0")) db.exec("UPDATE items SET revision=revision+1");
+        return res;
+      },
+      () => {},
+    ),
+    /changed/,
+  );
+});
+
+test("minor units round-trip without binary decimal rounding and CSV handles formulas, quotes and linebreaks", async () => {
+  for (const [value, currency, units] of [
+    ["19.99", "USD", 1999],
+    ["0.00", "CNY", 0],
+    ["17", "JPY", 17],
+    ["90071992547409.91", "HKD", Number.MAX_SAFE_INTEGER],
+  ] as const) {
+    assert.equal(minorUnits(value, currency), units);
+    assert.equal(formatAmount(units, currency), value);
+  }
+  for (const amount of ["1.1", "-1", "1e4", "9007199254740992"])
+    assert.equal(minorUnits(amount, "JPY"), undefined);
+  const item = await add({
+    title: "=SUM(1,2)",
+    notes: '  @危险,"示例"\n第二行',
+    status: "sold",
+    lifecycle: { amount_minor: 1100 },
+  });
+  const csv = collectionCsv({ items: [item], images: [], shelves: [], signatures: [] });
+  assert.ok(csv.startsWith("\uFEFF"));
+  assert.ok(csv.includes('"\'=SUM(1,2)"'));
+  assert.ok(csv.includes('"\'@危险,""示例""\n第二行"'));
+  assert.ok(csv.includes('"11.00"'));
 });

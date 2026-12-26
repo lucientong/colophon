@@ -60,19 +60,41 @@ function preview() {
   return { accountId, id, name: "colophon-preview", workersDev };
 }
 
+function production() {
+  const accountId = required("PRODUCTION_ACCOUNT_ID");
+  const id = required("PRODUCTION_D1_ID");
+  const previewID = required("PREVIEW_D1_ID");
+  for (const db of [id, previewID]) {
+    if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(db) || db === localDB)
+      throw new Error("Invalid D1 target");
+  }
+  if (
+    !/^[a-f0-9]{32}$/.test(accountId) ||
+    accountId === "0".repeat(32) ||
+    id === previewID ||
+    process.env.PREVIEW_ENABLE_WORKERS_DEV ||
+    process.env.PREVIEW_SECRETS_FILE
+  )
+    throw new Error("Unsafe production target");
+  return { accountId, id, name: "colophon-production", workersDev: false };
+}
+
 export default defineConfig(({ mode }) => {
   // Account-level CLI commands don't select a Worker. Never default a build to production.
   if (!mode) return {};
-  if (mode !== "cf-local" && mode !== "cf-preview") throw new Error("Unsupported Worker mode");
+  if (mode !== "cf-local" && mode !== "cf-preview" && mode !== "cf-production")
+    throw new Error("Unsupported Worker mode");
   const target =
-    mode === "cf-preview"
-      ? preview()
-      : {
-          name: "colophon-local",
-          workersDev: false,
-          id: localDB,
-          accountId: "0".repeat(32),
-        };
+    mode === "cf-production"
+      ? production()
+      : mode === "cf-preview"
+        ? preview()
+        : {
+            name: "colophon-local",
+            workersDev: false,
+            id: localDB,
+            accountId: "0".repeat(32),
+          };
   return {
     accountId: target.accountId,
     worker: {
@@ -89,7 +111,7 @@ export default defineConfig(({ mode }) => {
         ASSETS: bindings.assets(),
         DB: bindings.d1({ id: target.id, dev: { remote: false } }),
         PHOTOS: bindings.r2({ name: `${target.name}-photos`, dev: { remote: false } }),
-        ...(mode === "cf-preview"
+        ...(mode === "cf-preview" || mode === "cf-production"
           ? {
               ADMIN_ORIGIN: bindings.secret(),
               ACCESS_TEAM_DOMAIN: bindings.secret(),
@@ -98,7 +120,9 @@ export default defineConfig(({ mode }) => {
               CSRF_SECRET: bindings.secret(),
               GOOGLE_BOOKS_API: bindings.secret(),
               GEMINI_API_KEY: bindings.secret(),
-              ...(process.env.PREVIEW_DISCOGS === "1" ? { DISCOGS_TOKEN: bindings.secret() } : {}),
+              ...(mode === "cf-production" || process.env.PREVIEW_DISCOGS === "1"
+                ? { DISCOGS_TOKEN: bindings.secret() }
+                : {}),
             }
           : {}),
       },

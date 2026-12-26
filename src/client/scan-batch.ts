@@ -31,12 +31,24 @@ export async function saveScans(
       const response = await requestBooks(session, {
         method: "POST",
         scanId: entry.scanId,
+        scanSlot: entry.defaults?.slot,
         onlyNew: true,
-        body: { ...entry.draft, identifier_value: entry.value, status: "owned" },
+        body: {
+          ...entry.draft,
+          identifier_value: entry.value,
+          status: entry.defaults?.status ?? "owned",
+          tags: entry.defaults?.tags,
+        },
       });
       if (expired(response)) return;
       if (response.status === 409) {
-        report(entry.scanId, "发现同码或已提交，请核对收藏。");
+        const error = await response.json().catch(() => null);
+        report(
+          entry.scanId,
+          error?.error === "slot_missing"
+            ? "默认格位已删除，请重新选择。"
+            : "发现同码或已提交，请核对收藏。",
+        );
         continue;
       }
       if (!response.ok) throw new Error();

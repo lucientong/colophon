@@ -32,11 +32,11 @@ npm run cf:dev
 
 仅在初始化、轮换密钥或应急时使用。先暂停 Deploy preview 并确认没有在途发布，完成后核对分支和线上版本再恢复自动发布。
 
-[藏印书房](https://colophon.dkbirdo.com) 的自定义域名由 Cloudflare 控制台管理，指向既有 Worker `colophon-preview`。部署前核对目标账号、域名和[管理路径保护](access.md#启用前)。沿用原 D1 与私有 R2 桶，切换域名无需迁移数据、创建资源或开放桶地址。
+[藏印书房](https://colophon-preview.dkbirdo.com) 的自定义域名由 Cloudflare 控制台管理，指向既有 Worker `colophon-preview`。部署前核对目标账号、域名和[管理路径保护](access.md#启用前)。沿用原 D1 与私有 R2 桶，切换域名无需迁移数据、创建资源或开放桶地址。
 
 设置 `PREVIEW_ACCOUNT_ID`、`PREVIEW_D1_ID` 和 `PREVIEW_SECRETS_FILE`。最后一项必须是当前工作树之外的 JSON 文件绝对路径，仅本人可读，必须包含[访问控制文档](access.md)的五个字符串字段，即 `ADMIN_ORIGIN`、`ACCESS_TEAM_DOMAIN`、`ACCESS_AUD`、`OWNER_EMAIL` 和 `CSRF_SECRET`。可额外包含 `GOOGLE_BOOKS_API`、`GEMINI_API_KEY`，启用 Discogs 时还可包含 `DISCOGS_TOKEN`。首次部署时一并提供，若只轮换访问控制密钥，应先核对既有 Worker 的全部查码密钥绑定，发布后再次验证。不得将 API 密钥放入 GitHub 变量。上述文件中的值由部署命令通过 Secret 绑定上传，禁止放入代码、前端变量、截图或日志。账户及数据库 ID 会写入本地构建元数据，不得分享或提交 `.cloudflare/` 目录。
 
-将 `ADMIN_ORIGIN` 设为 `https://colophon.dkbirdo.com`，保留原 Access 应用、策略和受众。构建与部署使用同一终端，先清除旧的入口开关，防止重新启用 `workers.dev`。
+将 `ADMIN_ORIGIN` 设为 `https://colophon-preview.dkbirdo.com`，使用预览专属 Access 应用、馆主策略和受众。构建与部署使用同一终端，先清除旧的入口开关，防止重新启用 `workers.dev`。
 
 ```sh
 unset PREVIEW_ENABLE_WORKERS_DEV PREVIEW_KEEP_SECRETS
