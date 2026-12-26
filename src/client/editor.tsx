@@ -102,6 +102,12 @@ export function BookEditor({
   const [stale, setStale] = useState(false);
   const current = selection.mode === "edit" ? selection.book : undefined;
   const readOnly = current?.visibility === "public";
+  const [deleteConflict, setDeleteConflict] = useState<"image_conflict" | "signature_conflict">();
+  // A signature archive can itself hold a photo. Resolve that dependency first.
+  // A simple signer entered in this form can be deleted with the item.
+  const hasArchive = current?.signer_editable === false || deleteConflict === "signature_conflict";
+  const hasImages = current?.has_images || deleteConflict === "image_conflict";
+  const blocked = current && !readOnly && (hasArchive || hasImages);
   const canPublish = current && canPublishBook(current);
   const scan = selection.mode === "edit" ? undefined : selection.scan;
   const initial: BookInput =
@@ -251,6 +257,7 @@ export function BookEditor({
     if (
       !input &&
       (!current ||
+        blocked ||
         !window.confirm(
           `删除《${current.title}》#${current.id.slice(-6)} 及其关联记录？此操作无法撤销。`,
         ))
@@ -315,7 +322,7 @@ export function BookEditor({
           return;
         }
         if (!input && (error === "signature_conflict" || error === "image_conflict")) {
-          setError("该藏品关联了图片或签名档案，暂不能删除。");
+          setDeleteConflict(error);
           return;
         }
         setStale(true);
@@ -402,9 +409,10 @@ export function BookEditor({
           stale={stale}
           setStale={setStale}
           onRefresh={onRefresh}
-          onChange={({ revision, images }) =>
-            onImages({ ...current, revision, has_images: images.length > 0 })
-          }
+          onChange={({ revision, images }) => {
+            if (deleteConflict === "image_conflict") setDeleteConflict(undefined);
+            onImages({ ...current, revision, has_images: images.length > 0 });
+          }}
         />
       );
     if (archive && current && !readOnly)
@@ -939,12 +947,28 @@ export function BookEditor({
         </div>
         <div className="editor-bottom">
           {error && <p role="alert">{error}</p>}
+          {blocked && (
+            <div className="delete-hint">
+              <span id="delete-reason" role="status">
+                删除前请先移除
+                {hasArchive ? (hasImages ? "签名档案和图片" : "签名档案") : "关联图片"}
+              </span>
+              <button
+                type="button"
+                disabled={changed || busy || stale}
+                onClick={() => (hasArchive ? setArchive(true) : setPhotos(true))}
+              >
+                {hasArchive ? "查看签名档案" : "前往管理图片"}
+              </button>
+            </div>
+          )}
           <div className="book-actions">
             {current && !readOnly && (
               <button
                 type="button"
                 className="danger"
-                disabled={busy || stale}
+                disabled={busy || stale || blocked}
+                aria-describedby={blocked ? "delete-reason" : undefined}
                 onClick={() => void write()}
               >
                 删除
