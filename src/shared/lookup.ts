@@ -30,7 +30,12 @@ export type LookupCandidate = {
 
 export type LookupResult = {
   attempts?: LookupAttempt[];
-  guidance?: { text: string; searchEntry: string; links: { url: string; label: string }[] };
+  guidance?: {
+    text: string;
+    searchEntry: string;
+    searchReported?: boolean;
+    links: { url: string; label: string }[];
+  };
 } & (
   | { candidate: LookupCandidate; source: LookupSource }
   | { candidate: null; source: LookupSource; choices: LookupCandidate[] }

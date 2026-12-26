@@ -52,7 +52,27 @@ test("private clue review on a phone", async (t) => {
       throw Error("unexpected network");
     calls.push(JSON.parse(init.body));
     return Response.json({
-      candidates: [{ finishReason: "STOP", content: { parts: [{ text: reference }] } }],
+      candidates: [
+        {
+          finishReason: "STOP",
+          content: { parts: [{ text: reference }] },
+          ...(calls.length === 2
+            ? {
+                groundingMetadata: {
+                  webSearchQueries: ["样例"],
+                  groundingChunks: [
+                    {
+                      web: {
+                        uri: "https://vertexaisearch.cloud.google.com/grounding-api-redirect/fixture",
+                        title: "产品目录",
+                      },
+                    },
+                  ],
+                },
+              }
+            : {}),
+        },
+      ],
     });
   });
   await t.test(
@@ -77,6 +97,8 @@ test("private clue review on a phone", async (t) => {
       await page.locator("[name=notes]").fill("私人笔记");
       await click(sendText);
       await result.waitFor();
+      await page.getByText(/未返回检索记录/).waitFor();
+      assert.equal(await page.locator(".guidance-links a").count(), 0);
       assert.equal(await title.inputValue(), "手填名称");
       assert.deepEqual(transmitted, [{ clue: "01765" }]);
       assert.equal(calls[0].contents[0].parts.length, 1);
@@ -114,6 +136,12 @@ test("private clue review on a phone", async (t) => {
       await page.waitForTimeout(1150);
       await click(sendImage);
       await result.waitFor();
+      await page.getByText(/联网参考 · 1 个来源/).waitFor();
+      const source = page.getByRole("link", { name: /产品目录/ });
+      assert.equal(
+        await source.getAttribute("href"),
+        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/fixture",
+      );
       assert.equal(transmitted.length, 2);
       const { clue: hint, image } = transmitted[1];
       assert.equal(hint, "");

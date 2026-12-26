@@ -487,6 +487,23 @@ main:has(.bookshelf) {
 .editor-bottom p {
   margin-bottom: 0.5rem;
 }
+.book-editor .delete-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 0.5rem;
+  color: var(--soft);
+  font-size: 13px;
+  margin-top: -0.55rem;
+}
+.book-editor .delete-hint button {
+  padding-inline: 0;
+  font-size: inherit;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
 .book-actions {
   gap: 1rem;
   justify-content: flex-end;
