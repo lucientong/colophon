@@ -181,9 +181,40 @@ test("text-only clues and barcodes never attach a photo and share the paid throt
   assert.equal(fetcher.mock.callCount(), 2);
   for (const call of fetcher.mock.calls) {
     const sent = JSON.parse(String(call.arguments[1]?.body));
+    assert.deepEqual(sent.tools, [{ google_search: {} }]);
     const parts = sent.contents[0].parts;
     assert.equal(parts.length, 1);
     assert.deepEqual(Object.keys(parts[0]), ["text"]);
   }
   assert.ok(!String(fetcher.mock.calls[1]?.arguments[1]?.body).includes("短关键词"));
+});
+
+test("clue sources are separate from optional search suggestions and model text", async () => {
+  const url = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/fixture";
+  const source = { web: { uri: url, title: "产品目录" } };
+  const text = "https://example.invalid/answer";
+  let chunks: unknown[] = [source, source, { web: { uri: "https://example.invalid/other" } }];
+  const fetcher = intercept(() =>
+    Response.json({
+      candidates: [
+        {
+          finishReason: "STOP",
+          content: { parts: [{ text }] },
+          groundingMetadata: { webSearchQueries: ["query fixture"], groundingChunks: chunks },
+        },
+      ],
+    }),
+  );
+  const withSource = await read(await ask({ clue: "测试玩具" }));
+  assert.equal(withSource.guidance?.text, text);
+  assert.deepEqual(withSource.guidance?.links, [{ url, label: "产品目录" }]);
+  assert.equal(withSource.guidance?.searchEntry, "");
+  assert.equal(JSON.stringify(withSource).includes("query fixture"), false);
+  chunks = [];
+  clock += 2000;
+  const noSource = await read(await ask({ clue: "测试玩具" }));
+  assert.equal(noSource.guidance?.searchReported, true);
+  assert.deepEqual(noSource.guidance?.links, []);
+  assert.equal(noSource.candidate, null);
+  assert.equal(fetcher.mock.callCount(), 2);
 });

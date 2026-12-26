@@ -78,8 +78,10 @@ export function SearchEntry({ result }: { result?: LookupResult }) {
         {failed
           ? "无法安全显示搜索建议"
           : guidance.links.length
-            ? "Gemini 联网参考 · 请对照实物"
-            : "Gemini 未提供可验证来源 · 仅供参考"}
+            ? `Gemini 联网参考 · ${guidance.links.length} 个来源`
+            : guidance.searchReported
+              ? "已检索，未提供可核对的链接 · 仅供参考"
+              : "Gemini 未返回检索记录 · 仅供参考"}
       </summary>
       {!failed && (
         <>
