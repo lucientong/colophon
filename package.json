@@ -15,6 +15,7 @@
     "build": "npm run typecheck && vite build --mode web",
     "cf:build": "cf build --mode cf-local",
     "cf:dev": "cf dev --mode cf-local -- --host 127.0.0.1",
+    "cf:production": "cf build --mode cf-production",
     "cf:preview": "cf build --mode cf-preview",
     "cf:migrate": "cf d1 migrations apply 00000000-0000-4000-8000-000000000000 --local --mode cf-local",
     "test:browser": "node --test tests/browser/*.test.mjs",

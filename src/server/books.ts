@@ -17,6 +17,7 @@ import {
   metadataFor,
   validTags,
 } from "../shared/media.ts";
+import { type Purchase, validPurchase } from "../shared/purchase.ts";
 import { editBatch, replaceGrants, replaceTags } from "./batch.ts";
 import {
   clearConsent,
@@ -27,6 +28,14 @@ import {
   withoutConsent,
 } from "./grants.ts";
 import { activeItem, lifecycleFor, lifecycleKey, readState, storedState } from "./lifecycle.ts";
+import { registerExport } from "./owner-export.ts";
+import {
+  type PurchaseRow,
+  purchaseColumns,
+  purchaseData,
+  purchaseExtra,
+  purchaseKey,
+} from "./purchase.ts";
 
 type Value = string | number | null;
 type Result = { results: unknown[] };
@@ -82,6 +91,7 @@ async function input(c: Context<BookEnv>) {
   let metadata: unknown;
   let status: BookStatus | undefined;
   let lifecycleInput: unknown;
+  let purchase: Purchase | undefined;
 
   for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
     if (key === "revision" && method !== "POST") {
@@ -94,6 +104,12 @@ async function input(c: Context<BookEnv>) {
     } else if (key === "tags") {
       if (!validTags(value)) return;
       tags = value;
+    } else if (key === "purchase") {
+      if (!validPurchase(value)) return;
+      purchase = value;
+      values.acquired_date = value.date ?? null;
+      values.acquired_price_minor = value.price_minor ?? null;
+      values.acquired_currency = value.currency;
     } else if (key === "metadata") {
       metadata = value;
     } else if (key === "lifecycle") {
@@ -146,7 +162,19 @@ async function input(c: Context<BookEnv>) {
   if (lifecycleInput !== undefined && !lifecycle) return;
   const stateOnly =
     status && Object.keys(body).every((key) => ["status", "lifecycle", "revision"].includes(key));
-  return { values, revision, signer, aliases, media, tags, metadata, status, lifecycle, stateOnly };
+  return {
+    values,
+    revision,
+    purchase,
+    signer,
+    aliases,
+    media,
+    tags,
+    metadata,
+    status,
+    lifecycle,
+    stateOnly,
+  };
 }
 
 // The quick editor owns only its single, private M1 signature. Never rewrite a
@@ -165,11 +193,12 @@ const hasImages = "EXISTS (SELECT 1 FROM item_images p WHERE p.item_id = i.id)";
 const inscriptionColumn = `(SELECT json_group_array(s.inscription) FROM signatures s
   WHERE s.item_id=i.id AND s.inscription IS NOT NULL AND trim(s.inscription) <> '') AS inscriptions_json,`;
 
-function select(index = false) {
+function select(index = false, forExport = false) {
   return `SELECT i.id, i.media_type, i.visibility, i.revision, i.title, i.original_title,
   CASE WHEN json_type(i.extra_metadata, '$.aliases')='text'
     THEN json_extract(i.extra_metadata, '$.aliases') END AS alias_text,
   ${index ? inscriptionColumn : ""}
+  ${forExport ? `${purchaseColumns},` : ""}
   i.extra_metadata AS archive,
   (SELECT json_group_array(t.name) FROM tags t JOIN item_tags it ON it.tag_id=t.id WHERE it.item_id=i.id ORDER BY t.name) AS tag_names,
   i.creator, i.publisher_or_label, i.region, i.language, i.release_year, i.edition_note,
@@ -235,6 +264,7 @@ async function list(c: Context<BookEnv>, index = false) {
   return c.json({ items: results.map(book) });
 }
 
+registerExport(books, select(false, true), book);
 books.get("/items", (c) => list(c));
 books.get("/index", (c) => list(c, true));
 books.get("/items/:id", async (c) => {
@@ -298,9 +328,16 @@ books.post("/items", limit, async (c) => {
   data.values.extra_metadata = JSON.stringify({
     ...metadata,
     aliases: data.aliases ?? undefined,
+    [purchaseKey]: data.purchase && purchaseExtra(data.purchase),
     [lifecycleKey]: data.status && storedState(data.status, data.lifecycle),
   });
   data.values.media_type = data.media;
+  const slot = c.req.header("X-Scan-Slot");
+  if (slot !== undefined) {
+    if (!key || !scanKey.test(slot) || (data.status ?? "owned") !== "owned")
+      return c.json({ error: "invalid_input" }, 400);
+    data.values.shelf_slot_id = slot;
+  }
   if (key) data.values.source_ref = `scan:${key.toLowerCase()}`;
   // A replay inserts no row. Scope all dependent writes to the fresh server ID,
   // never the existing item that owns the key.
@@ -326,6 +363,12 @@ books.post("/items", limit, async (c) => {
     args.push(aliases, aliases, aliases);
     insert = `SELECT ${columns} ${scanGuard}`;
   }
+  if (slot !== undefined) {
+    insert =
+      (onlyNew === undefined ? `SELECT ${columns} WHERE` : `${insert} AND`) +
+      " EXISTS (SELECT 1 FROM shelf_slots WHERE id=?)";
+    args.push(slot);
+  }
   const batch = [
     db.prepare(`INSERT INTO items (id,${keys.join(",")}) ${insert} ${conflict}`).bind(...args),
   ];
@@ -338,10 +381,27 @@ books.post("/items", limit, async (c) => {
         )
         .bind(`manual:${id}`, data.signer, id),
     );
+  if (slot !== undefined)
+    batch.push(db.prepare("SELECT id FROM shelf_slots WHERE id=?").bind(slot));
   batch.push(detail(db, id));
   const result = await db.batch(batch);
+  if (slot !== undefined && !result.at(-2)?.results.length)
+    return c.json({ error: "slot_missing" }, 409);
   if (key && result[0]?.results.length === 0) return c.json({ error: "scan_replayed" }, 409);
   return c.json({ item: book(result.at(-1)?.results[0]) }, 201);
+});
+
+// Deliberately separate from both the search index and ordinary item payloads.
+books.get("/items/:id/purchase", async (c) => {
+  const row = (
+    await c.env.DB.prepare(`SELECT i.revision,${purchaseColumns} FROM items i WHERE i.id=?`)
+      .bind(c.req.param("id"))
+      .all()
+  ).results[0] as (PurchaseRow & { revision: number }) | undefined;
+  if (!row) return c.json({ error: "not_found" }, 404);
+  const purchase = purchaseData(row);
+  if (!purchase) return c.json({ error: "metadata_conflict" }, 409);
+  return c.json({ revision: row.revision, purchase });
 });
 
 books.get("/items/:id/grants", getGrants);
@@ -485,6 +545,12 @@ async function edit(c: ItemContext) {
       }
     }
   }
+  if (data.purchase) {
+    const old = (
+      await db.prepare(`SELECT ${purchaseColumns} FROM items i WHERE i.id=?`).bind(id).all()
+    ).results[0] as PurchaseRow | undefined;
+    if (old && !purchaseData(old)) return c.json({ error: "metadata_conflict" }, 409);
+  }
   const guard = `i.id = ? AND i.visibility='private' AND i.revision=?
     ${aliases ? `AND ${canSetAliases}` : ""}
     ${remove || signer !== undefined ? `AND ${editable}` : ""}`;
@@ -535,6 +601,13 @@ async function edit(c: ItemContext) {
         args.push(JSON.stringify(state));
       }
       if (isFormer(data.status)) assignments.push("shelf_slot_id=NULL");
+    }
+    if (data.purchase) {
+      const extra = purchaseExtra(data.purchase);
+      if (extra) {
+        archive = `json_set(${archive},'$.${purchaseKey}',json(?))`;
+        args.push(JSON.stringify(extra));
+      } else archive = `json_remove(${archive},'$.${purchaseKey}')`;
     }
     if (patch) {
       archive = `json_patch(${archive},?)`;

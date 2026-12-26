@@ -1,13 +1,18 @@
-# 预览发布与回退手册
+# 双环境发布与回退手册
 
-唯一入口为 [colophon.dkbirdo.com](https://colophon.dkbirdo.com)，沿用 `colophon-preview`、原 D1 和私有桶 `colophon-preview-photos`。PR 的 CI 只做检查。合并后由 [Deploy preview](preview.md#自动部署隔离预览) 自动发布。远端迁移单独确认、手动执行。生产入口保持关闭，真实旧馆藏导入已搁置，验收仅用虚构数据。
+| 环境 | Worker 与同名 D1 | 私有 R2 | 发布 |
+| --- | --- | --- | --- |
+| [预览](https://colophon-preview.dkbirdo.com) | `colophon-preview` | `colophon-preview-photos` | 合并至 master 后自动执行 [Deploy preview](preview.md#自动部署隔离预览) |
+| [正式](https://colophon.dkbirdo.com) | `colophon-production` | `colophon-production-photos` | 验收后手动触发 Deploy production |
+
+PR 只做检查。两个环境使用各自的管理域名与 Access 受众，保留原登录和邮箱验证码，仅允许馆主邮箱。预览只用虚构数据，不跨环境搬运藏品或图片。旧馆藏导入继续搁置。
 
 ## 合并前
 
 - [ ] 按[协作规范](../CONTRIBUTING.md)确认 PR 的 Application checks 和 Contribution checks 均通过。在干净工作树核对待合入的目标 SHA，记录当前线上 SHA、Worker 版本号、迁移清单和可回退版本。确认旧版可读取变更后的数据且不放宽公开权限。
 - [ ] 使用 Node.js 22.19 以上的 22.x，在目标提交执行[本地验收](preview.md#本地验收)，在 `npm run build` 后用已安装的 Chrome 运行 `BROWSER_CHANNEL=chrome npm run test:browser`，再验证本地迁移和 Worker。重跑 `npm run cf:migrate` 应无待应用项，该命令仅操作本地模拟库。用本机开发服务检查本次改动。
 - [ ] 按[备份与恢复](backup.md)确认可恢复。纯前端发布无需停写或迁移。若需远端迁移，先停写并等待在途请求完成，用与源库匹配的代码对同一时点的 D1 和 R2 做加密归档，再恢复到独立目录。核对业务表、公开视图、对象数、原图和缩略图。迁移期间保持停写，任一校验失败立即停止。
-- [ ] 按[管理路径保护](access.md#启用前)复核原 Access 应用、馆主策略、受众和新旧主机路径。确认 `ADMIN_ORIGIN` 为 `https://colophon.dkbirdo.com`。禁止开启 `workers.dev`、版本 URL 或额外别名。
+- [ ] 按[管理路径保护](access.md#启用前)复核原 Access 应用、馆主策略、受众和新旧主机路径。确认 `ADMIN_ORIGIN` 与目标域名一致。禁止开启 `workers.dev`、版本 URL 或额外别名。
 
 ## 自动发布与迁移拦截
 
@@ -54,6 +59,8 @@
 | #29 预览部署 | 公开站点、管理路径拦截和静态文件共 28 项只读检查通过，其中 4 项曾超时，重试通过。该检查未覆盖馆主登录和写入。 |
 | 前端回退 | 仅在本地按旧版 → 新版 → 旧版 → 新版逐次打开并关闭详情，未在线上执行回退。 |
 
-## 生产开放条件
+## 正式发布
 
-当前自定义域名仅供预览。开放生产前须单独获得馆主确认，隔离生产与预览的 D1、私有 R2、Access 应用、受众和凭证。用生产目标配置重新验证备份恢复、回退兼容性、真机移动网络、性能与权限。任一项待验均保持生产入口关闭。真实旧馆藏导入另行确认。
+1. 为 GitHub 环境 `colophon-production` 限制受保护分支，设置独立的 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`PRODUCTION_D1_ID`、`PREVIEW_D1_ID`。最后一项只用于防止误绑。工作流只在受保护的最新 master 手动运行，复跑检查，不建资源、不做迁移、不替换 Worker 密钥。
+2. 初次或本机发布时使用已有生产资源。设置 `PRODUCTION_ACCOUNT_ID`、`PRODUCTION_D1_ID` 和 `PREVIEW_D1_ID`，依次运行 `npm run cf:production`、`node --experimental-strip-types scripts/check-preview.ts --production`。确认独立的数据库与桶。初始部署用仓库外 0600 JSON 文件传入五项管理密钥和三项查码密钥，运行 `node_modules/.bin/cf deploy --prebuilt --no-provision --secrets-file "$PRODUCTION_SECRETS_FILE"`。已有密钥时去掉文件参数。
+3. 生产运行 `node --experimental-strip-types scripts/smoke-preview.ts`，预览追加 `--preview`。分别核实权限、[恢复演练](daily-backup.md)和上述检查。若需回退，选择同一环境内兼容版本，严禁用预览数据覆盖生产。迁移需另行评审，并同步更新备份运行目录和两个工作流中的迁移摘要。

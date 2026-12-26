@@ -36,11 +36,11 @@
 
 [藏印书房](https://colophon.dkbirdo.com) 与旧 `workers.dev` 主机沿用同一个自托管 Access 应用、原馆主规则和同一 `ACCESS_AUD`。两边均保护 `/admin`、`/api/admin` 及其全部子路径。按 [Access 路径匹配规则](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/)检查子路径继承和更具体规则，不能只填带 `/*` 的通配路径而漏掉根路径。不要对整台 Worker、整个站点或全部 API 要求登录。
 
-旧主机保留路径保护，但入口保持关闭。所有 API 和管理路由都要先经过 Worker 再处理静态回退。按[预览部署流程](preview.md#手动部署隔离预览)核对唯一入口，禁用版本 URL 和额外预览别名。即使请求携带有效令牌，非 `ADMIN_ORIGIN` 主机访问管理路径也应被拒绝。
+[隔离预览](https://colophon-preview.dkbirdo.com) 使用独立的 Access 应用、AUD、ADMIN_ORIGIN 和 CSRF_SECRET，仅放行同一馆主邮箱。两个环境分别验证登录，不互认会话令牌。旧主机保留路径保护，但入口保持关闭。所有 API 和管理路由都要先经过 Worker 再处理静态回退。按[预览部署流程](preview.md#手动部署隔离预览)核对唯一入口，禁用版本 URL 和额外预览别名。即使请求携带有效令牌，非 `ADMIN_ORIGIN` 主机访问管理路径也应被拒绝。
 
 | 服务端绑定 | 内容 |
 | --- | --- |
-| `ADMIN_ORIGIN` | 唯一允许的 HTTPS 来源 `https://colophon.dkbirdo.com`，不带路径或结尾斜线 |
+| `ADMIN_ORIGIN` | 本环境唯一允许的 HTTPS 来源，生产为 `https://colophon.dkbirdo.com`，预览为 `https://colophon-preview.dkbirdo.com`，不带路径或结尾斜线 |
 | `ACCESS_TEAM_DOMAIN` | 团队主机名，如 `library-test.cloudflareaccess.com`，不带协议或路径 |
 | `ACCESS_AUD` | Access 应用的 AUD 标识 |
 | `OWNER_EMAIL` | 身份提供方验证的单个馆主邮箱，使用 Secret 绑定 |

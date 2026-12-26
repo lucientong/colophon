@@ -4,7 +4,7 @@ import { record } from "../shared/media.ts";
 import { fetchCatalog, isbn13, plain, vinylCode } from "./lookup-source.ts";
 
 // Match the P437 format entity, not a localized or user-supplied label.
-const formats = new Map([
+export const vinylFormats = new Map([
   ["Q178588", "Vinyl"],
   ["Q55077709", '45 RPM 7" Vinyl'],
   ["Q58853770", '33 RPM 7" Vinyl'],
@@ -15,7 +15,7 @@ const formats = new Map([
 ]);
 
 // Wikidata indexes hyphenated ISBNs. Probe exact partitions instead of a table-wide regex.
-function isbnValues(code: string) {
+export function isbnValues(code: string) {
   const digits = code.slice(3, 12);
   const values = [code];
   const sum = [...digits].reduce((n, d, i) => n + Number(d) * (10 - i), 0);
@@ -112,7 +112,7 @@ export async function queryWikidata(code: string, vinyl: boolean): Promise<Looku
     const raw = value(row, "code");
     if (!id || !raw) throw new Error("invalid binding");
     if ((vinyl ? vinylCode(raw) : isbn13(raw)) !== code) continue;
-    const format = formats.get(entity(value(row, "format")));
+    const format = vinylFormats.get(entity(value(row, "format")));
     if (vinyl && !format) continue;
     const group = items.get(id) ?? [];
     group.push(vinyl ? { ...row, format: { value: format } } : row);

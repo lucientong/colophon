@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { Book } from "../shared/books.ts";
 import {
   type ImageList,
   type ImageType,
@@ -6,12 +7,15 @@ import {
   type PrivateImage,
 } from "../shared/private-images.ts";
 import type { Session } from "./books.ts";
+import { CoverLookup, Credit, imageNote, withCredit } from "./cover-lookup.tsx";
 import { checkImages, ImageError, imageForm, imageUrl, requestImages } from "./private-images.ts";
 import "./image-manager.css";
 
 const names = { cover: "封面", spine: "侧脊", signature: "亲签", obi: "侧标", detail: "实拍" };
 type Access = { session: Session; item: string; onExpire: () => void };
 type Props = Access & {
+  book: Book;
+  books?: Book[];
   revision: number;
   title: string;
   stale: boolean;
@@ -191,7 +195,7 @@ export function ImageManager(props: Props) {
     return () => controller.abort();
   }, [item, session, onExpire, initial, setStale]);
 
-  async function write(files: File[], target?: PrivateImage) {
+  async function write(files: File[], target?: PrivateImage, credit?: string) {
     const controller = pending.current;
     if (!controller || !images || busy || stale || (target && onReviewGrants)) return;
     const signal = AbortSignal.any([controller.signal, session.signal]);
@@ -207,19 +211,16 @@ export function ImageManager(props: Props) {
     setError("");
     let saved = 0;
     try {
+      const description = target ? imageNote(target.caption) : withCredit(caption, credit);
+      if (description.length > 500)
+        throw new ImageError("图片说明与来源合计超过 500 字，请先缩短说明。");
       do {
         const file = files[saved];
         const version = revision + saved;
         setStatus(file ? `正在处理第 ${saved + 1} / ${files.length} 张…` : "正在删除…");
         signal.throwIfAborted();
         const operation = file
-          ? await imageForm(
-              file,
-              target?.image_type ?? type,
-              version,
-              target ? (target.caption ?? "") : caption,
-              target?.id,
-            )
+          ? await imageForm(file, target?.image_type ?? type, version, description, target?.id)
           : { id: target?.id ?? "", revision: version };
         const response = await requestImages(session, item, signal, onExpire, operation);
         const list = checkImages(await response.json(), version + 1);
@@ -318,6 +319,15 @@ export function ImageManager(props: Props) {
             </p>
           )}
           {picker()}
+          {images && type === "cover" && !hasCover && (
+            <CoverLookup
+              book={props.book}
+              books={props.books}
+              session={session}
+              onExpire={onExpire}
+              onSave={(file, credit) => void write([file], undefined, credit)}
+            />
+          )}
         </fieldset>
         <p ref={feedback} role="status">
           {status ||
@@ -338,7 +348,12 @@ export function ImageManager(props: Props) {
               </div>
               <p>
                 {names[image.image_type]}
-                {image.caption && ` · ${image.caption}`}
+                {image.caption && (
+                  <>
+                    {" "}
+                    · <Credit caption={image.caption} />
+                  </>
+                )}
               </p>
               {!onReviewGrants && (
                 <div className="photo-controls">

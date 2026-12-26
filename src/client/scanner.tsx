@@ -22,6 +22,7 @@ import {
   suggestion,
   useScanLookup,
 } from "./scan-lookup.ts";
+import { ScanOrganizer } from "./scan-organizer.tsx";
 import { ScanPhoto } from "./scan-photo.tsx";
 import {
   batchReady,
@@ -30,6 +31,7 @@ import {
   possibleRecording,
   retrySources,
 } from "./scan-review.ts";
+import type { useScanSync } from "./scan-sync.ts";
 import { SearchEntry } from "./search-entry.tsx";
 
 // Desktop barcode readers act as a keyboard. Touch devices should only
@@ -50,6 +52,7 @@ function fitsReference(entry: PendingScan, draft: NonNullable<PendingScan["draft
 }
 
 type Props = {
+  sync: ReturnType<typeof useScanSync>;
   smart: boolean;
   setSmart: (enabled: boolean) => void;
   mode: Mode | "";
@@ -69,6 +72,7 @@ type Props = {
 };
 
 export function Scanner({
+  sync,
   smart,
   setSmart,
   mode,
@@ -133,6 +137,7 @@ export function Scanner({
   const [seen] = useState(() => new Set(queue.map((item) => item.key)));
   const removedPayments = useRef(new Map<string, PendingScan["paidFor"]>());
   const [message, setMessage] = useState(report);
+  const [organizing, setOrganizing] = useState(false);
   const [loading, setLoading] = useState(() => !library && readReferencePreference());
   const [camera, setCamera] = useState(false);
   const references = useMemo(() => referenceIndex(library?.rows ?? []), [library]);
@@ -184,15 +189,20 @@ export function Scanner({
     setCamera(false);
     let saved = 0;
     try {
-      await saveScans(session, entries, onExpire, (id, warning) => {
-        if (!warning) saved++;
-        setQueue((items) =>
-          warning
-            ? items.map((e) => (e.scanId === id ? { ...e, writeWarning: warning } : e))
-            : items.filter((e) => e.scanId !== id),
-        );
-        setMessage(`正在保存，已完成 ${saved} / ${entries.length}`);
-      });
+      await saveScans(
+        session,
+        entries.map((e) => ({ ...e, defaults: sync.defaults })),
+        onExpire,
+        (id, warning) => {
+          if (!warning) saved++;
+          setQueue((items) =>
+            warning
+              ? items.map((e) => (e.scanId === id ? { ...e, writeWarning: warning } : e))
+              : items.filter((e) => e.scanId !== id),
+          );
+          setMessage(`正在保存，已完成 ${saved} / ${entries.length}`);
+        },
+      );
       if (!signal.aborted)
         finishBatch(
           `已加入私密收藏 ${saved} 件。${saved < entries.length ? "其余条目保留，请核对后继续。" : ""}`,
@@ -364,6 +374,11 @@ export function Scanner({
   async function loadDrafts(file: File) {
     if (file.size > 512 * 1024) return setMessage("清单超过 512 KB，请拆分后载入。");
     try {
+      if (
+        sync.enabled &&
+        !window.confirm("已开启自动暂存，清单中的结构化资料也会保存到私密批次。继续？")
+      )
+        return;
       const entries = scanDrafts(JSON.parse(await file.text()));
       if (!dialog.current?.open || signal.aborted) return;
       change("");
@@ -404,16 +419,25 @@ export function Scanner({
       ref={dialog}
       onCancel={(event) => {
         event.preventDefault();
-        if (!busy.current) leave();
+        if (!busy.current && !sync.loading) leave();
       }}
     >
       <div className="editor-nav">
         <h2 id="scan-heading">连续扫码</h2>
-        <button type="button" disabled={saving} onClick={() => leave()}>
+        <button
+          type="button"
+          className="scan-organize-toggle"
+          aria-expanded={organizing}
+          disabled={saving || sync.loading}
+          onClick={() => setOrganizing((v) => !v)}
+        >
+          批次与暂存
+        </button>
+        <button type="button" disabled={saving || sync.loading} onClick={() => leave()}>
           关闭
         </button>
       </div>
-      <div className="editor-content" inert={saving}>
+      <div className="editor-content" inert={saving || sync.loading}>
         {camera && <Camera signal={signal} onRead={add} stop={stop} />}
         <div className="scan-capture">
           <button
@@ -616,7 +640,18 @@ export function Scanner({
           </p>
         )}
         <p role="status">{message}</p>
-        <p className="scan-warning">切到后台、刷新或退出会清空待核对队列。</p>
+        <ScanOrganizer
+          open={organizing}
+          sync={sync}
+          session={session}
+          onExpire={onExpire}
+          disabled={loading || camera}
+          recover={() => {
+            change("");
+            setLock("");
+            void sync.connect(true);
+          }}
+        />
         <div className="scan-line scan-actions">
           <h3>待核对 · {queue.length}</h3>
           {!!retryable.length && (
@@ -680,6 +715,8 @@ export function Scanner({
               code.value.length !== 8 &&
               (target !== "book" || code.kind.startsWith("ISBN"));
             const quickSave = allowed && ready.length === 1;
+            const retrySave =
+              code.writeWarning && !pending && batchReady({ ...code, writeWarning: undefined });
             return (
               <li key={code.key}>
                 <div className="scan-line">
@@ -817,6 +854,7 @@ export function Scanner({
                             mode: "new",
                             scan: {
                               ...code,
+                              defaults: sync.defaults,
                               chosen: true,
                               draft: scanDraft(code, suggestion(code.medium ?? "other", choice)),
                               source: choice.source ?? code.source,
@@ -889,7 +927,13 @@ export function Scanner({
                         <button
                           type="button"
                           className="primary"
-                          onClick={() => leave({ mode: "copy", book, scan: code })}
+                          onClick={() =>
+                            leave({
+                              mode: "copy",
+                              book,
+                              scan: { ...code, defaults: sync.defaults },
+                            })
+                          }
                         >
                           再收一件
                         </button>
@@ -922,10 +966,21 @@ export function Scanner({
                       type="button"
                       className={quickSave ? undefined : "primary"}
                       disabled={needsMedia || loading || saving}
-                      onClick={() => leave({ mode: "new", scan: code })}
+                      onClick={() =>
+                        leave({ mode: "new", scan: { ...code, defaults: sync.defaults } })
+                      }
                     >
                       核对后添加
                     </button>
+                    {retrySave && (
+                      <button
+                        type="button"
+                        disabled={loading || saving}
+                        onClick={() => void confirmBatch([{ ...code, writeWarning: undefined }])}
+                      >
+                        重试未确认写入
+                      </button>
+                    )}
                     {quickSave && (
                       <button
                         type="button"
@@ -958,7 +1013,7 @@ export function Scanner({
           <button type="button" onClick={() => listFile.current?.click()}>
             载入清单
           </button>
-          <span>本机 JSON · 逐件确认后保存</span>
+          <span>{sync.enabled ? "清单随队列暂存" : "本机 JSON · 逐件确认后保存"}</span>
         </div>
         <div hidden={camera}>
           <ScanCatalog

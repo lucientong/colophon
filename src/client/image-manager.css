@@ -106,3 +106,36 @@
   min-width: 44px;
   padding-inline: 0.25rem;
 }
+.cover-lookup {
+  margin-top: 0.65rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--rule);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.cover-lookup summary {
+  line-height: 2.5;
+  color: var(--accent);
+  cursor: pointer;
+}
+.cover-lookup img {
+  display: block;
+  margin: 0.5rem auto;
+  max-width: 100%;
+  max-height: min(32dvh, 320px);
+  box-shadow: 0 4px 10px #0002;
+}
+.book-editor .cover-lookup button {
+  margin-right: 0.5rem;
+  padding-inline: 0;
+  font-size: inherit;
+}
+.book-editor .cover-lookup .primary {
+  width: 100%;
+  margin: 0;
+}
+.cover-lookup a,
+.image-manager a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}

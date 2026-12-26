@@ -38,6 +38,14 @@ npm run cf:dev
 
 根据终端输出打开本地地址。本地 Worker 使用模拟 D1，不访问线上数据。普通 `npm run dev` 与 `npm run preview` 未连接 D1，公开书目接口会返回 503。各模式同源提供 `GET /api/health`，正常返回 `{"status":"ok"}`。未知 API 返回 JSON 404，管理页面和接口返回 403。
 
+## 整理与保存
+
+馆主在添加或编辑时可用顿号或逗号分隔标签。点击目录中任一标签就能查看对应清单，也可用「全部标签」多选，按「任一标签」扩大范围，或按「同时包含」取交集。可与书籍、作者搜索、地区和收藏状态组合。[手机示例](docs/previews/tags-390.png)
+
+[扫码批次、暂存和重试](docs/scan-batches.md) · [匹配封面](docs/cover-lookup.md) · [私密购入记录和导出](docs/owner-data.md) · [Mac 每日备份](docs/daily-backup.md)
+
+手机浏览器可将书房添加至主屏幕。离线仅显示重连提示，不能浏览馆藏、查询或排队写入。书房的 Service Worker 仅缓存印章图标。
+
 ## 本地试迁预览
 
 在仓库根目录用 [20 条虚构记录](tests/fixtures/import/records.json) 和 [列映射](tests/fixtures/import/map.json) 试跑。默认只读，报告写到标准输出。加 `--rehearse` 才在仓库外创建专用 SQLite 文件，所有藏品均为私密。工具不连接 D1 或 R2，不修改输入文件。
@@ -86,4 +94,4 @@ npm run preview
 
 浏览器检查使用已安装的 Chrome，从 `dist/` 加载本机页面并拦截请求返回虚构数据。已安装与 Playwright 匹配的 Chromium 时也可直接执行 `npm run test:browser`。
 
-[预览发布与回退手册](docs/release-runbook.md) · [Cloudflare 本地验收与部署命令](docs/preview.md) · [离线备份与隔离恢复](docs/backup.md)
+[双环境发布与回退手册](docs/release-runbook.md) · [Cloudflare 本地验收与部署命令](docs/preview.md) · [离线备份与隔离恢复](docs/backup.md)

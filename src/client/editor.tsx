@@ -31,6 +31,7 @@ import {
   visibilityPatch,
 } from "./books.ts";
 import { ClueLookup } from "./clue-lookup.tsx";
+import { CoverLookup, Credit } from "./cover-lookup.tsx";
 import { GrantEditor } from "./grant-editor.tsx";
 import { ImageManager } from "./image-manager.tsx";
 import { LifecycleFields, readLifecycle, StatusSelect } from "./lifecycle.tsx";
@@ -39,6 +40,7 @@ import { useCompletion } from "./lookup-fields.tsx";
 import { MediaFields, readMetadata } from "./media-fields.tsx";
 import { checkImages, imageForm, requestImages } from "./private-images.ts";
 import { PublishPreview } from "./publish-preview.tsx";
+import { PurchaseFields, purchaseInput } from "./purchase-fields.tsx";
 import { QuickVariants } from "./quick-variants.tsx";
 import type { SlotStart } from "./shelf-slots.tsx";
 import { SignatureEditor } from "./signature-editor.tsx";
@@ -92,6 +94,7 @@ export function BookEditor({
   const dialog = useRef<HTMLDialogElement>(null);
   const [grants, setGrants] = useState(false);
   const [cover, setCover] = useState<File>();
+  const [scanCover, setScanCover] = useState<{ file: File; credit: string }>();
   const [photos, setPhotos] = useState(false);
   const [archive, setArchive] = useState(false);
   const [preview, setPreview] = useState(false);
@@ -118,7 +121,13 @@ export function BookEditor({
           media_type: scan?.medium ?? (selection.mode === "new" ? selection.medium : undefined),
           ...scan?.draft,
         });
-  if (scan) initial.identifier_value = scan.value;
+  if (scan) {
+    initial.identifier_value = scan.value;
+    if (scan.defaults) {
+      initial.tags = scan.defaults.tags;
+      initial.status = scan.defaults.status;
+    }
+  }
   const [media, setMedia] = useState<Media>(initial.media_type ?? "book");
   const [format, setFormat] = useState<RecordFormat>(
     (selection.mode === "new" ? (scan?.recordFormat ?? selection.format) : undefined) ??
@@ -220,6 +229,7 @@ export function BookEditor({
                   const different = barcode(event.currentTarget.value)?.key !== scan.key;
                   if (media === "vinyl" && different && !differentCode)
                     completion.reset(event.currentTarget.form);
+                  if (different) setScanCover(undefined);
                   setDifferentCode(different);
                 }
               },
@@ -298,12 +308,18 @@ export function BookEditor({
         method: !input ? "DELETE" : current ? "PATCH" : "POST",
         id: current?.id,
         scanId: scan?.scanId,
+        scanSlot:
+          input && "title" in input && input.status === "owned" ? scan?.defaults?.slot : undefined,
         body: current ? { ...input, revision: current.revision } : (input ?? {}),
       });
       if (session.signal.aborted) return;
       if (response.status === 401 || response.status === 403) return onExpire();
       if (response.status === 404 || response.status === 409) {
         const { error } = await response.json();
+        if (scan && error === "slot_missing") {
+          setError("默认格位已删除，请回到扫码页重新选择。");
+          return;
+        }
         if (scan && error === "scan_replayed") {
           setStale(true);
           setError("上次扫码已添加，未重复保存。请刷新收藏，核对已有藏品。");
@@ -341,13 +357,14 @@ export function BookEditor({
       const { item } = await response.json();
       if (!item?.id || (visibility && (item.id !== current?.id || item.visibility !== visibility)))
         throw new Error();
-      if (selection.mode === "new" && !scan && cover) {
+      const chosen = scan ? scanCover?.file : cover;
+      if (selection.mode === "new" && chosen) {
         // The item is already committed. A failed or uncertain image upload
         // must never put the editor back into a state that creates it again.
         let saved = false;
         try {
           if (item.visibility !== "private") throw new Error();
-          const upload = await imageForm(cover, "cover", item.revision, "");
+          const upload = await imageForm(chosen, "cover", item.revision, scanCover?.credit ?? "");
           session.signal.throwIfAborted();
           const response = await requestImages(session, item.id, session.signal, onExpire, upload);
           saved = checkImages(await response.json(), item.revision + 1).images.some(
@@ -390,6 +407,8 @@ export function BookEditor({
     if (photos && current)
       return (
         <ImageManager
+          book={current}
+          books={books}
           session={session}
           item={current.id}
           title={current.title}
@@ -489,7 +508,19 @@ export function BookEditor({
             if (changed) void write({ status, lifecycle });
             return;
           }
-          const input: BookInput = {
+          let purchase: ReturnType<typeof purchaseInput>;
+          try {
+            purchase = purchaseInput(fields);
+          } catch (error) {
+            const panel = event.currentTarget.querySelector<HTMLDetailsElement>(".purchase-fields");
+            if (panel) {
+              panel.open = true;
+              panel.scrollIntoView({ block: "nearest" });
+            }
+            return setError(error instanceof Error ? error.message : "请核对购买记录。");
+          }
+          const input: BookInput & { purchase?: ReturnType<typeof purchaseInput> } = {
+            ...(purchase && { purchase }),
             title: value("title"),
             status,
             ...(status === "lent" || isFormer(status) ? { lifecycle } : {}),
@@ -690,6 +721,32 @@ export function BookEditor({
                 disabled={busy || stale}
               />
             )}
+          {scan && selection.mode === "new" && !differentCode && (media === "vinyl" || isBook) && (
+            <fieldset disabled={busy || stale}>
+              {scanCover ? (
+                <p>
+                  保存收藏时同时保存私密封面 · <Credit caption={scanCover.credit} />
+                  <button type="button" onClick={() => setScanCover(undefined)}>
+                    取消选用
+                  </button>
+                </p>
+              ) : (
+                <CoverLookup
+                  key={media + (recordFormat ?? "") + scan.key}
+                  book={{
+                    media_type: media,
+                    identifier_value: scan.value,
+                    metadata: recordFormat ? { format: recordFormat } : undefined,
+                  }}
+                  books={books}
+                  session={session}
+                  onExpire={onExpire}
+                  defer
+                  onSave={(file, credit) => setScanCover({ file, credit })}
+                />
+              )}
+            </fieldset>
+          )}
           {receiving && <p>已选“已拥有”，请核对版本后保存。</p>}
           {selection.mode === "copy" && (
             <p>
@@ -711,6 +768,7 @@ export function BookEditor({
                 disabled={selection.mode !== "new"}
                 onChange={(e) => {
                   completion.reset(e.currentTarget.form);
+                  setScanCover(undefined);
                   setMedia(e.target.value as Media);
                 }}
               >
@@ -732,6 +790,7 @@ export function BookEditor({
                     // A pressing ID cannot be shared between a CD and an LP.
                     const release = event.currentTarget.form?.elements.namedItem("discogs_id");
                     if (release instanceof HTMLInputElement) release.value = "";
+                    setScanCover(undefined);
                     setFormat(event.currentTarget.value as RecordFormat);
                   }}
                 >
@@ -867,7 +926,7 @@ export function BookEditor({
               <input
                 name="tags"
                 defaultValue={initial.tags?.join("，")}
-                placeholder="多个标签用逗号分隔"
+                placeholder="多个标签用逗号或顿号分隔"
               />
             </label>
             {field("aliases", "多个别名用逗号分隔，仅自己可见")}
@@ -944,6 +1003,12 @@ export function BookEditor({
               />
             </label>
           </fieldset>
+          <PurchaseFields
+            book={current}
+            session={session}
+            onExpire={onExpire}
+            disabled={busy || stale}
+          />
         </div>
         <div className="editor-bottom">
           {error && <p role="alert">{error}</p>}

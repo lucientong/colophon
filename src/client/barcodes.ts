@@ -8,6 +8,7 @@ import { currentFirst } from "../shared/search.ts";
 export { type Barcode, barcode };
 export type PendingScan = Barcode & {
   scanId: string;
+  defaults?: import("../shared/scan-batches.ts").BatchDefaults;
   draft?: BookInput;
   source?: string;
   note?: string;

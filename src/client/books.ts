@@ -14,7 +14,7 @@ export function parseTags(value: string) {
   return Array.from(
     new Set(
       value
-        .split(/[,，]/)
+        .split(/[,，、]/)
         .map((tag) => tag.trim())
         .filter(Boolean),
     ),
@@ -127,6 +127,7 @@ export async function requestBooks(
     batch?: boolean;
     method: "PATCH" | "DELETE" | "POST";
     scanId?: string;
+    scanSlot?: string;
     onlyNew?: boolean;
     id?: string;
     body: object;
@@ -151,6 +152,7 @@ export async function requestBooks(
           !options.batch &&
           options.scanId && {
             "Idempotency-Key": options.scanId,
+            ...(options.scanSlot ? { "X-Scan-Slot": options.scanSlot } : {}),
             ...(options.onlyNew ? { "X-Scan-If-New": "1" } : {}),
           }),
       },

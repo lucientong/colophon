@@ -1,0 +1,32 @@
+.scan-organizer {
+  border-block: 1px solid var(--rule);
+  margin: 0.5rem 0;
+  padding: 0.55rem 0;
+  font-size: 0.9rem;
+}
+.scanner .scan-organize-toggle {
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 0.9rem;
+  padding-inline: 0;
+}
+.scan-organizer .organize-buttons {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.scan-organizer .organize-buttons button {
+  color: var(--accent);
+  padding-inline: 0;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+.organize-fields {
+  margin: 0.6rem 0;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 0.7rem;
+}
+.scan-defaults {
+  overflow-wrap: anywhere;
+}
