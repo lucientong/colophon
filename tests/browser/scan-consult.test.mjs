@@ -37,6 +37,7 @@ test("scan review and record formats", async (suite) => {
     env.GEMINI_API_KEY = "fixture";
     await page.goto(`${origin}/admin`);
     await click("扫码");
+    await page.locator(".scan-mode select").selectOption("");
     t.after(() => assert.deepEqual(errors, []));
     return {
       ...view,

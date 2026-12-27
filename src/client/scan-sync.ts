@@ -71,7 +71,7 @@ export function snapshot(e: PendingScan): StoredScan {
   return entry;
 }
 
-function restore({ row, network, warning, ...e }: StoredScan): PendingScan {
+export function restore({ row, network, warning, ...e }: StoredScan): PendingScan {
   const code = barcode(e.value);
   if (!code) throw new Error();
   const item: PendingScan = {
@@ -102,9 +102,18 @@ export function useScanSync(
   onExpire: () => void,
   queue: PendingScan[],
   setQueue: (items: PendingScan[]) => void,
+  initialDefaults = emptyDefaults,
+  syncedVersion?: string,
 ) {
-  const [defaults, setDefaults] = useState(emptyDefaults);
-  const [remote, setRemote] = useState<Remote>();
+  const [defaults, setDefaults] = useState(initialDefaults);
+  const [remote, setRemote] = useState<Remote | undefined>(() =>
+    syncedVersion
+      ? {
+          version: syncedVersion,
+          ack: JSON.stringify({ defaults: initialDefaults, entries: queue.map(snapshot) }),
+        }
+      : undefined,
+  );
   const [loading, setLoading] = useState(false);
   const [writing, setWriting] = useState(false);
   const [error, setError] = useState("");
@@ -256,6 +265,7 @@ export function useScanSync(
     defaults,
     setDefaults,
     enabled: !!remote,
+    syncedVersion: !dirty && !loading && !writing && !error ? remote?.version : undefined,
     loading,
     writing,
     dirty,

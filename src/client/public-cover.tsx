@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Binding } from "./binding.tsx";
 import { loadPublicCover, PhotoWithdrawn, type PublicBook } from "./public-books.ts";
 import { MediaShell } from "./public-media-display.tsx";
@@ -119,6 +119,21 @@ export function BookCover({ title, imageUrl }: { title: string; imageUrl?: strin
     />
   ) : (
     <Binding title={title} />
+  );
+}
+
+export function PublicSpine({ book }: { book: PublicBook }) {
+  // Give the spine a separate thumbnail identity. Never reuse it as a cover.
+  const spine = useMemo(() => ({ ...book, cover_id: book.spine_id }), [book]);
+  const target = useRef<HTMLSpanElement>(null);
+  const url = useThumbnail(spine, target);
+  const [failed, setFailed] = useState<string>();
+  return url && url !== failed ? (
+    <img src={url} alt="书脊" onError={() => setFailed(url)} />
+  ) : (
+    <span ref={target} data-long={Array.from(book.title).length > 7}>
+      {book.title}
+    </span>
   );
 }
 

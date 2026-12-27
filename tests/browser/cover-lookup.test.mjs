@@ -102,6 +102,7 @@ test("owner cover suggestions", async (suite) => {
       const requests = await mockSource(page);
       await page.goto(`${origin}/admin`);
       await click("扫码");
+      await page.locator(".scan-mode select").selectOption("");
       const input = field("扫描或输入条码");
       await input.fill("9780804429573");
       await input.press("Enter");

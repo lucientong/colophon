@@ -6,7 +6,7 @@ export function spineStyle(title: string) {
   return { height: 180 + (seed % 47), width: 45 + (seed % 16), shade: seed % 6 };
 }
 
-type Item = Pick<PublicBook, "title" | "cover_id" | "media_type" | "metadata">;
+type Item = Pick<PublicBook, "title" | "spine_id" | "cover_id" | "media_type" | "metadata">;
 
 export function clothShades(books: Item[]) {
   let previous = -1;
@@ -85,7 +85,7 @@ export function shelfLayout(books: Item[], width: number, columns: number): Slot
   return books.map((book, index) => {
     const shade = shades[index];
     if (columns) return { shade, row: Math.floor(index / columns), column: (index % columns) + 1 };
-    const spine = index && !book.cover_id ? spineStyle(book.title) : undefined;
+    const spine = book.spine_id || (index && !book.cover_id) ? spineStyle(book.title) : undefined;
     const size = spine?.width ?? 175;
     if (used && used + size > width) {
       used = 0;

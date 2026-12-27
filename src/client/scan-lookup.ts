@@ -6,6 +6,7 @@ import type { PendingScan } from "./barcodes.ts";
 import type { Session } from "./books.ts";
 import { lookupNote, type Mode, requestGemini, requestLookup } from "./lookup.tsx";
 import { needsEnrichment, reviewLookup } from "./review-lookup.ts";
+import type { ScanMode } from "./scan-policy.ts";
 import { failedResult, mergeRetry, retrySources } from "./scan-review.ts";
 
 export type { Mode };
@@ -71,7 +72,7 @@ type Job = {
 export function useScanLookup(
   session: Session,
   onExpire: () => void,
-  setMode: (mode: Mode | "") => void,
+  setMode: (mode: ScanMode) => void,
   setQueue: React.Dispatch<React.SetStateAction<PendingScan[]>>,
 ) {
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -221,7 +222,7 @@ export function useScanLookup(
       stopPaid();
       setSuggestions([]);
     },
-    change: (value: Mode | "") => {
+    change: (value: ScanMode) => {
       stop();
       setJobs([]);
       setSuggestions([]);

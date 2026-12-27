@@ -21,7 +21,10 @@ export function checkImages(list: ImageList, expected: number) {
 }
 
 type Operation =
-  { id: string; size: "thumb" | "full" } | { id: string; revision: number } | FormData;
+  | { id: string; size: "thumb" | "full" }
+  | { id: string; revision: number }
+  | { id: string; revision: number; image_type: ImageType }
+  | FormData;
 
 export async function requestImages(
   session: Session,
@@ -46,9 +49,12 @@ export async function requestImages(
       ? { method: "POST", headers, body: operation }
       : operation && "revision" in operation
         ? {
-            method: "DELETE",
+            method: "image_type" in operation ? "PATCH" : "DELETE",
             headers: { ...headers, "Content-Type": "application/json" },
-            body: JSON.stringify({ revision: operation.revision }),
+            body: JSON.stringify({
+              revision: operation.revision,
+              image_type: "image_type" in operation ? operation.image_type : undefined,
+            }),
           }
         : {}),
   });
@@ -59,7 +65,8 @@ export async function requestImages(
     const { error } = await response.json();
     if (error === "signature_conflict")
       throw new ImageError("图片已关联签名档案，无法执行此操作。");
-    if (error === "image_conflict") throw new ImageError("封面只能有一张，请核对图片类型后换图。");
+    if (error === "image_conflict")
+      throw new ImageError("该用途已有图片，请先将原图改为实拍或直接换图。");
   }
   if (!response.ok) throw new Error();
   return response;

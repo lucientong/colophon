@@ -1,5 +1,6 @@
 import { bookTextLimits } from "../shared/books.ts";
 import type { LookupCandidate, LookupResult } from "../shared/lookup.ts";
+import { rankBooks } from "../shared/lookup.ts";
 import { record } from "../shared/media.ts";
 import { fetchCatalog, isbn13, plain } from "./lookup-source.ts";
 
@@ -67,7 +68,7 @@ export async function queryGoogleBooks(code: string, apiKey: string): Promise<Lo
     (data.totalItems > 0 && !items.length)
   )
     throw new Error("invalid items");
-  const choices = items.map((row) => volume(row, code)).filter((v) => v !== undefined);
+  const choices = rankBooks(items.map((row) => volume(row, code)).filter((v) => v !== undefined));
   const candidate = choices[0];
   if (!candidate) return { candidate: null };
   // ISBN searches sometimes return a library's local identifier only.

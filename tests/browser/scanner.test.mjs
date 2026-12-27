@@ -35,6 +35,7 @@ async function open(
   width = 390,
   {
     direct = false,
+    automatic = false,
     replay = false,
     initial = [copy],
     googleBooks = false,
@@ -129,6 +130,7 @@ async function open(
     if (!touch) await page.locator(".scanner input:focus").waitFor();
   };
   await input.waitFor();
+  if (!automatic) await page.locator(".scan-mode select").selectOption("");
   if (!touch) await page.locator(".scanner input:focus").waitFor();
   t.after(() => assert.deepEqual(errors, []));
   return { page, button, scan, input, items, lookups, writes, assets, keys };
@@ -257,8 +259,8 @@ test("decode synthetic EAN-13 locally and release tracks on close and background
     delete document.hidden;
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  await button("扫码").click();
-  await page.getByText("待核对 · 0").waitFor();
+  await page.getByText("待核对 · 1").waitFor();
+  await page.getByText("4006381333931", { exact: true }).waitFor();
   assert.deepEqual(writes, []);
   assert.deepEqual(lookups, []);
 });
@@ -750,10 +752,14 @@ test("review agrees on title, leaves conflicts blank and undoes only untouched f
   });
   await scan("9780804429573");
   await button("核对后添加").click();
-  await page.getByLabel("加查 Google Books").check();
+  await page.locator(".lookup-providers summary").click();
+  for (const name of ["Google Books", "Wikidata"])
+    await page.getByLabel(name, { exact: true }).check();
   await button("查询书目").click();
   await button("撤销补全").waitFor();
-  assert.deepEqual(requests, [{ isbn: "9780804429573", multi: true, google: true }]);
+  assert.deepEqual(requests, [
+    { isbn: "9780804429573", multi: true, sources: ["Open Library", "Wikidata", "Google Books"] },
+  ]);
   const input = (name) => page.locator(`[name="${name}"]`);
   assert.equal(await input("title").inputValue(), "无声的海");
   assert.equal(await input("release_year").inputValue(), "");
@@ -1414,4 +1420,96 @@ test("confirmed vinyl quick save uses the displayed preferred artist and both Di
     discogs_id: "82",
     artist_credit: "Sea Breeze",
   });
+});
+
+test("default scan finds the book immediately, keeps one private save in reach and skips copies", async (t) => {
+  const { page, scan, button, writes } = await open(t, 390, {
+    automatic: true,
+    googleBooks: true,
+    gemini: true,
+    touch: true,
+    height: 844,
+  });
+  const requests = [];
+  await page.route("**/api/admin/scan/lookup", (route) => {
+    const { isbn, sources } = route.request().postDataJSON();
+    assert.equal(isbn, "9780804429573");
+    assert.equal(sources.length, 1);
+    const [source] = sources;
+    requests.push(source);
+    return route.fulfill({
+      json: {
+        source,
+        candidate:
+          source === "Wikidata"
+            ? null
+            : {
+                title: "The Long Night",
+                creator: "Jane",
+                publisher_or_label: "Elm",
+                release_year: 2020,
+              },
+      },
+    });
+  });
+  await scan("9780804429573");
+  const save = button("加入私密收藏");
+  await save.waitFor();
+  const rect = await save.boundingBox();
+  const area = await page.locator(".scanner .editor-content").boundingBox();
+  assert.ok(rect.y + rect.height <= area.y + area.height, JSON.stringify({ rect, area }));
+  assert.deepEqual(writes, []);
+  await save.tap();
+  await page.getByText(/已加入私密收藏 1 件/).waitFor();
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].title, "The Long Night");
+  await scan("9780306406157");
+  await page
+    .getByText(/已经收过/)
+    .first()
+    .waitFor();
+  assert.deepEqual(requests.sort(), ["Google Books", "Open Library", "Wikidata"]);
+});
+
+test("Google alone works, returning from a source preserves the queue only for the same session", async (t) => {
+  const { page, scan, button, writes } = await open(t, 390, { automatic: true, googleBooks: true });
+  const requests = [];
+  await page.route("**/api/admin/scan/lookup", (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: {
+        candidate: null,
+        source: "Google Books",
+        choices: [{ source: "Google Books", title: "水中月", creator: "小木", weak: true }],
+      },
+    });
+  });
+  await page.locator(".scan-mode select").selectOption("google");
+  await scan("9780804429573");
+  await button("用这份资料填写").click();
+  await page.locator('input[name="title"]').waitFor();
+  const switchTab = async () => {
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { value: true, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.getByText("正在验证身份…").waitFor();
+    await page.evaluate(() => {
+      delete document.hidden;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  };
+  await switchTab();
+  await button("用这份资料填写").waitFor();
+  assert.match(await page.locator(".scan-recommend").innerText(), /水中月/);
+  await page.route("**/api/admin/session", (route) =>
+    route.fulfill({
+      json: { csrfToken: "changed", expiresAt: Math.floor(Date.now() / 1000) + 900 },
+    }),
+  );
+  await switchTab();
+  await button("扫码").click();
+  await page.getByText("待核对 · 0").waitFor();
+  assert.deepEqual(requests, [{ isbn: "9780804429573", multi: true, sources: ["Google Books"] }]);
+  assert.deepEqual(writes, []);
 });

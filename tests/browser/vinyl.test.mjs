@@ -49,6 +49,7 @@ test("vinyl identification and manual catalog review", async (suite) => {
     await page.goto(`${origin}/admin`);
     if (scan) {
       await click("扫码");
+      await page.locator(".scan-mode select").selectOption("");
       await click("唱片");
     }
     t.after(() => assert.deepEqual(errors, []));

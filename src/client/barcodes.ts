@@ -16,6 +16,7 @@ export type PendingScan = Barcode & {
   // Snapshot the sources the owner actually selected, including an interrupted lookup.
   lookupSources?: readonly LookupSource[];
   chosen?: boolean;
+  chosenWeak?: boolean;
   lookupMode?: import("./lookup.tsx").Mode;
   writeWarning?: string;
   medium?: Media;

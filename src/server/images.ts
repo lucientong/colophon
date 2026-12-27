@@ -1,8 +1,14 @@
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { imageTypes, type PrivateImage } from "../shared/private-images.ts";
+import {
+  type ImageType,
+  imageTypes,
+  type PrivateImage,
+  singleImage,
+} from "../shared/private-images.ts";
 import type { BookEnv } from "./books.ts";
-import { keepCurrentConsent } from "./grants.ts";
+import { consentArchive } from "./grants.ts";
+import { imageRole, titlePagePath } from "./image-role.ts";
 import { webp } from "./webp.ts";
 
 type Bucket = {
@@ -17,7 +23,7 @@ type Bucket = {
 };
 export type Env = BookEnv["Bindings"] & { PHOTOS: Bucket };
 type Pair = { r2_key: string; thumb_r2_key: string };
-type Item = { revision: number; visibility: string };
+type Item = { revision: number; visibility: string; media_type: string };
 export const images = new Hono<{ Bindings: Env }>();
 const prefix = "item-images/v1/";
 const collection = "/items/:id/images";
@@ -28,7 +34,9 @@ function snapshot(db: Env["DB"], id: string) {
     db.prepare("SELECT revision, visibility FROM items WHERE id=?").bind(id),
     db
       .prepare(
-        `SELECT id,image_type,caption, EXISTS (SELECT 1 FROM signatures s WHERE s.image_id=item_images.id) AS linked FROM item_images WHERE item_id=? ORDER BY sort_order,rowid`,
+        `SELECT p.id,${imageRole} AS image_type,p.caption,
+         EXISTS (SELECT 1 FROM signatures s WHERE s.image_id=p.id) AS linked
+         FROM item_images p JOIN items a ON a.id=p.item_id WHERE p.item_id=? ORDER BY p.sort_order,p.rowid`,
       )
       .bind(id),
   ];
@@ -141,14 +149,18 @@ async function write(
   revision: number,
   target: string | null,
   upload?: Upload,
+  role?: ImageType,
 ) {
   const { DB: db, PHOTOS: bucket } = c.env;
+  const type = role ?? upload?.type;
   const [itemResult, oldResult] = await db.batch([
-    db.prepare("SELECT revision,visibility FROM items WHERE id=?").bind(id),
+    db.prepare("SELECT revision,visibility,media_type FROM items WHERE id=?").bind(id),
     db
-      .prepare(`SELECT p.*, EXISTS(SELECT 1 FROM signatures WHERE image_id=p.id) AS linked
- FROM item_images p WHERE item_id=? AND (id=? OR (?='cover' AND image_type='cover'))`)
-      .bind(id, target, upload?.type ?? null),
+      .prepare(`SELECT p.id,p.r2_key,p.thumb_r2_key,${imageRole} AS image_type,
+ EXISTS(SELECT 1 FROM signatures WHERE image_id=p.id) AS linked
+ FROM item_images p JOIN items a ON a.id=p.item_id
+ WHERE p.item_id=? AND (p.id=? OR ${imageRole}=?)`)
+      .bind(id, target, type && singleImage(type, true) ? type : null),
   ]);
   const item = itemResult?.results[0] as Item | undefined;
   if (!item) return c.json({ error: "not_found" }, 404);
@@ -159,16 +171,28 @@ async function write(
   const old = rows.find((row) => row.id === target);
   if (target && !old) return c.json({ error: "not_found" }, 404);
   if (!upload && old?.linked) return c.json({ error: "signature_conflict" }, 409);
-  if (upload && (old ? old.image_type !== upload.type : rows.length))
+  const book = item.media_type === "book";
+  if (type === "title_page" && !book) return c.json({ error: "invalid_input" }, 400);
+  if (
+    (upload && old && old.image_type !== type) ||
+    (type && singleImage(type, book) && (!old || role) && rows.some((row) => row.id !== target))
+  )
     return c.json({ error: "image_conflict" }, 409);
-
+  const stored = type === "title_page" ? "detail" : type;
+  const imageId = target ?? crypto.randomUUID();
   const next = newImageKeys();
   // Scope each write to the exact visibility and revision observed before the
   // bucket writes, even if the item changes while both renditions are in flight.
   const guard = "EXISTS (SELECT 1 FROM items WHERE id=? AND revision=? AND visibility=?)";
   const args = [id, revision, item.visibility];
   let change: ReturnType<typeof db.prepare>;
-  if (!upload) {
+  if (role) {
+    change = db
+      .prepare(`UPDATE item_images SET image_type=?,is_public=0
+ WHERE item_id=? AND id=? AND ${guard}
+ AND NOT EXISTS (SELECT 1 FROM signatures WHERE image_id=item_images.id) RETURNING id`)
+      .bind(stored ?? null, id, imageId, ...args);
+  } else if (!upload) {
     change = db
       .prepare(`DELETE FROM item_images WHERE item_id=? AND id=? AND ${guard}
  AND NOT EXISTS (SELECT 1 FROM signatures WHERE image_id=item_images.id) RETURNING id`)
@@ -177,20 +201,12 @@ async function write(
     change = db
       .prepare(`UPDATE item_images SET r2_key=?, thumb_r2_key=?, caption=?, is_public=0
  WHERE item_id=? AND id=? AND image_type=? AND ${guard} RETURNING id`)
-      .bind(next.r2_key, next.thumb_r2_key, upload.caption, id, target, upload.type, ...args);
+      .bind(next.r2_key, next.thumb_r2_key, upload.caption, id, target, stored ?? null, ...args);
   } else {
     change = db
       .prepare(`INSERT INTO item_images(id,item_id,image_type,caption,r2_key,thumb_r2_key,is_public)
  SELECT ?,?,?,?,?,?,0 WHERE ${guard} RETURNING id`)
-      .bind(
-        crypto.randomUUID(),
-        id,
-        upload.type,
-        upload.caption,
-        next.r2_key,
-        next.thumb_r2_key,
-        ...args,
-      );
+      .bind(imageId, id, stored ?? null, upload.caption, next.r2_key, next.thumb_r2_key, ...args);
   }
   let reclaimCandidate = true;
   try {
@@ -202,26 +218,43 @@ async function write(
         throw new Error("Upload failed");
     }
     // A stale image mutation is a no-op, not a transaction failure. Require
-    // the new unique key (or removal) before advancing the item revision.
-    const applied = upload
-      ? "EXISTS (SELECT 1 FROM item_images WHERE item_id=? AND r2_key=?)"
-      : "NOT EXISTS (SELECT 1 FROM item_images WHERE item_id=? AND id=?)";
+    // the assigned role, new key or removal before advancing the revision.
+    const applied = role
+      ? `EXISTS (SELECT 1 FROM item_images p WHERE p.item_id=? AND p.id=? AND p.image_type=?
+          AND NOT EXISTS (SELECT 1 FROM signatures WHERE image_id=p.id))`
+      : upload
+        ? "EXISTS (SELECT 1 FROM item_images WHERE item_id=? AND r2_key=?)"
+        : "NOT EXISTS (SELECT 1 FROM item_images WHERE item_id=? AND id=?)";
+    let archive = publicAppend ? consentArchive : "a.extra_metadata";
+    const metadataArgs: string[] = [];
+    if (type === "title_page") {
+      archive = `json_set(${archive},'${titlePagePath}',?)`;
+      metadataArgs.push(imageId);
+    } else if (old?.image_type === "title_page") {
+      archive = `json_remove(${archive},'${titlePagePath}')`;
+    }
     // If the batch times out it can still commit after our next read. Keep
     // both versions until the delayed sweep can verify references.
     reclaimCandidate = false;
     const result = await db.batch([
       change,
       db
-        .prepare(`UPDATE items AS a SET ${publicAppend ? `${keepCurrentConsent},` : ""} revision=revision+1, updated_at=CURRENT_TIMESTAMP
+        .prepare(`UPDATE items AS a SET extra_metadata=${archive}, revision=revision+1, updated_at=CURRENT_TIMESTAMP
  WHERE id=? AND revision=? AND visibility=? AND ${applied} RETURNING id`)
-        .bind(...args, id, upload ? next.r2_key : target),
+        .bind(
+          ...metadataArgs,
+          ...args,
+          id,
+          upload ? next.r2_key : imageId,
+          ...(role ? [stored ?? null] : []),
+        ),
       ...snapshot(db, id),
     ]);
     if (!result[0]?.results.length || !result[1]?.results.length) {
       reclaimCandidate = true;
       return c.json({ error: "revision_conflict" }, 409);
     }
-    if (old) await discard(c.env, old);
+    if (old && !role) await discard(c.env, old);
     return respond(c, result);
   } finally {
     if (upload && reclaimCandidate) await discard(c.env, next);
@@ -235,16 +268,25 @@ images.post(collection, limit(5 * 1024 * 1024), async (c) => {
     ? write(c, c.req.param("id"), data.revision, data.target, data)
     : c.json({ error: "invalid_input" }, 400);
 });
-images.delete(member, limit(1024), async (c) => {
+images.on(["PATCH", "DELETE"], member, limit(1024), async (c) => {
+  const patch = c.req.method === "PATCH";
   const body = /^application\/json(?:;|$)/i.test(c.req.header("Content-Type") ?? "")
-    ? await c.req.json<{ revision: number }>().catch(() => null)
+    ? await c.req.json<{ revision: number; image_type?: ImageType }>().catch(() => null)
     : null;
   if (
     !body ||
-    Object.keys(body).length !== 1 ||
+    Object.keys(body).length !== (patch ? 2 : 1) ||
+    (patch && (!body.image_type || !imageTypes.includes(body.image_type))) ||
     !Number.isSafeInteger(body.revision) ||
     body.revision < 1
   )
     return c.json({ error: "invalid_input" }, 400);
-  return write(c, c.req.param("id"), body.revision, c.req.param("imageId"));
+  return write(
+    c,
+    c.req.param("id"),
+    body.revision,
+    c.req.param("imageId"),
+    undefined,
+    patch ? body.image_type : undefined,
+  );
 });

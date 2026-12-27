@@ -13,6 +13,7 @@ export type PublicBook = {
   media_type?: Media;
   metadata?: Metadata;
   cover_id?: string | null;
+  spine_id?: string;
   id: string;
   title: string;
   original_title: string | null;
@@ -26,7 +27,13 @@ export type PublicBook = {
 };
 
 export type PublicSignature = Pick<SignatureFields, "signer_name"> & Partial<SignatureFields>;
-export const photoNames = { spine: "侧脊", signature: "亲签", obi: "侧标", detail: "实拍" };
+export const photoNames = {
+  title_page: "扉页",
+  spine: "书脊",
+  signature: "亲签",
+  obi: "侧标",
+  detail: "实拍",
+};
 export type PublicPhoto = { id: string; image_type: keyof typeof photoNames };
 export type PublicDetail = PublicBook & { signatures: PublicSignature[]; images?: PublicPhoto[] };
 
@@ -61,10 +68,12 @@ function publicFields(book: PublicBook): PublicBook {
     media_type,
     metadata,
     cover_id,
+    spine_id,
   } = book;
   if (
     (media_type !== undefined && !isMedia(media_type)) ||
     (metadata !== undefined && !record(metadata)) ||
+    (spine_id !== undefined && !validId(spine_id)) ||
     (cover_id != null && !validId(cover_id)) ||
     !validId(id) ||
     typeof title !== "string" ||
@@ -78,6 +87,7 @@ function publicFields(book: PublicBook): PublicBook {
     throw new Error("Invalid public book");
   return {
     ...(media_type && { media_type, metadata: publicMetadata(media_type, metadata) }),
+    ...(spine_id && { spine_id }),
     ...(cover_id !== undefined && { cover_id }),
     id,
     title,

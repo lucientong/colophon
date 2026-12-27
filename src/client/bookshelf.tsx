@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Book, type BookStatus, isFormer } from "../shared/books.ts";
 import {
   isKitBacklog,
@@ -27,11 +27,12 @@ import {
 import { BookEditor, type Selection } from "./editor.tsx";
 import { statusSummary } from "./lifecycle.tsx";
 import { OwnerExport } from "./owner-export.tsx";
-import { readOwnerView, remember } from "./preferences.ts";
+import { readOwnerView, readScanMode, remember } from "./preferences.ts";
+import { PrivateThumbnail } from "./private-thumbnail.tsx";
 import { MediaShell } from "./public-media-display.tsx";
 import type { Library } from "./scan-catalog.tsx";
-import type { Mode } from "./scan-lookup.ts";
-import { useScanSync } from "./scan-sync.ts";
+import type { ScanMode } from "./scan-policy.ts";
+import { restore, snapshot, useScanSync } from "./scan-sync.ts";
 import { Scanner } from "./scanner.tsx";
 import { ShelfSlots, type SlotStart } from "./shelf-slots.tsx";
 import study from "./study.svg";
@@ -59,7 +60,19 @@ type EntryProps = {
   returnLoan: (book: Book) => Promise<void>;
 };
 
-function BookSpine({ book, active, pick }: { book: Book; active: boolean; pick: () => void }) {
+function BookSpine({
+  book,
+  active,
+  pick,
+  session,
+  onExpire,
+}: {
+  book: Book;
+  active: boolean;
+  pick: () => void;
+  session: Session;
+  onExpire: () => void;
+}) {
   const characters = Array.from(book.title);
   const label = [
     book.title,
@@ -91,6 +104,17 @@ function BookSpine({ book, active, pick }: { book: Book; active: boolean; pick: 
           <span className="public-art" data-media={book.media_type}>
             <MediaShell book={book} />
           </span>
+        )}
+        {book.spine_id && (
+          <PrivateThumbnail
+            silent
+            key={book.spine_id}
+            book={book}
+            id={book.spine_id}
+            session={session}
+            onExpire={onExpire}
+            alt="书脊"
+          />
         )}
         <small>{statusNames[book.status]}</small>
       </button>
@@ -252,10 +276,12 @@ function BookRow({ book, select, returnLoan, byTag }: EntryProps) {
 }
 
 export default function Bookshelf({
+  resume,
   session,
   onExpire,
   signOut,
 }: {
+  resume: React.RefObject<import("./admin.tsx").ScanResume | undefined>;
   session: Session;
   onExpire: () => void;
   signOut: () => void;
@@ -278,16 +304,58 @@ export default function Bookshelf({
   const [limit, setLimit] = useState(batchSize);
   const [filter, setFilter] = useState<Filter>("all");
   const scanOpener = useRef<HTMLButtonElement>(null);
-  const [scanning, setScanning] = useState(() =>
-    /^\/admin\/scan\/?$/.test(window.location.pathname),
+  const recovered = resume.current;
+  const [scanning, setScanning] = useState(
+    () => recovered?.open || /^\/admin\/scan\/?$/.test(window.location.pathname),
   );
   const [library, setLibrary] = useState<Library>();
-  const [scanLock, setScanLock] = useState<Media | "cd" | "">("");
+  const [scanLock, setScanLock] = useState<Media | "cd" | "">(recovered?.lock ?? "");
   const [scanSmart, setScanSmart] = useState(false);
-  const [scanMode, setScanMode] = useState<Mode | "">("");
-  const [scanReport, setScanReport] = useState("");
-  const [pending, setPending] = useState<PendingScan[]>([]);
-  const scanSync = useScanSync(session, onExpire, pending, setPending);
+  const [scanMode, setScanMode] = useState<ScanMode>(() => recovered?.mode ?? readScanMode());
+  const [scanReport, setScanReport] = useState(
+    recovered?.sync && !recovered.version
+      ? "清单已保留，云端暂存状态不明。请在「批次与暂存」核对。"
+      : "",
+  );
+  const [pending, setPending] = useState<PendingScan[]>(
+    () => recovered?.batch.entries.map(restore) ?? [],
+  );
+  const scanSync = useScanSync(
+    session,
+    onExpire,
+    pending,
+    setPending,
+    recovered?.batch.defaults,
+    recovered?.version,
+  );
+  useLayoutEffect(() => {
+    function stash() {
+      if (!document.hidden || !pending.length || session.signal.aborted) return;
+      resume.current = {
+        proof: session.csrfToken,
+        batch: { entries: pending.map(snapshot), defaults: scanSync.defaults },
+        mode: scanMode,
+        lock: scanLock,
+        sync: scanSync.enabled,
+        version: scanSync.syncedVersion,
+        open: scanning,
+        until: Date.now() + 300_000,
+      };
+    }
+    resume.current = undefined;
+    document.addEventListener("visibilitychange", stash, true);
+    return () => document.removeEventListener("visibilitychange", stash, true);
+  }, [
+    pending,
+    scanning,
+    session,
+    resume,
+    scanMode,
+    scanLock,
+    scanSync.defaults,
+    scanSync.enabled,
+    scanSync.syncedVersion,
+  ]);
   const [slots, setSlots] = useState<SlotStart>();
   const [selection, select] = useState<Selection>();
   const [message, setMessage] = useState("");
@@ -817,7 +885,9 @@ export default function Bookshelf({
                       {page.map((book) =>
                         view === "study" ? (
                           <BookSpine
-                            key={book.id}
+                            key={`${book.id}:${book.revision}`}
+                            session={session}
+                            onExpire={onExpire}
                             book={book}
                             active={focus?.id === book.id}
                             pick={() => {
@@ -881,7 +951,7 @@ export default function Bookshelf({
             setScanReport("");
             if (!next) {
               setScanSmart(false);
-              setScanMode("");
+              setScanMode(readScanMode());
               setScanLock("");
               setScanning(false);
               requestAnimationFrame(() => scanOpener.current?.focus());

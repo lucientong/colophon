@@ -186,3 +186,27 @@ test("UPCitemdb uses a shorter deadline than book sources", async () => {
     [3500, 5000],
   );
 });
+
+test("explicit Open Library and Google search ranks complete same-ISBN records first without contacting Wikidata", async () => {
+  const hosts: string[] = [];
+  mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
+    const host = new URL(String(input)).hostname;
+    hosts.push(host);
+    if (host === "openlibrary.org")
+      return Response.json({
+        [`ISBN:${isbn}`]: { title: "Shu Mu Ce Shi", identifiers: { isbn_13: [isbn] } },
+      });
+    return Response.json({ totalItems: 2, items: [other, item] });
+  });
+  const result = await search({ ...code, sources: ["Open Library", "Google Books"] });
+  assert.deepEqual(hosts.sort(), ["openlibrary.org", "www.googleapis.com"]);
+  assert.ok("choices" in result);
+  assert.deepEqual(
+    result.choices.map((choice) => [choice.source, !!choice.weak]),
+    [
+      ["Google Books", false],
+      ["Open Library", false],
+      ["Google Books", true],
+    ],
+  );
+});

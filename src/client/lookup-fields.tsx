@@ -1,5 +1,6 @@
 import { useState } from "react";
-import type { LookupCandidate, LookupResult } from "../shared/lookup.ts";
+import type { BookInput } from "../shared/books.ts";
+import { bookFields, type LookupCandidate, type LookupResult } from "../shared/lookup.ts";
 import type { Media } from "../shared/media.ts";
 import { type Artist, initialArtist } from "./artists.ts";
 import type { PendingScan } from "./barcodes.ts";
@@ -7,6 +8,7 @@ import {
   type FieldOption,
   type Fill,
   type LookupKey,
+  type LookupRow,
   lookupKeys,
   reviewLookup,
 } from "./review-lookup.ts";
@@ -30,7 +32,8 @@ export function useCompletion(
   artists: Artist[],
   artist: Artist,
   setArtist: React.Dispatch<React.SetStateAction<Artist>>,
-  changed: () => void,
+  changed: (form: HTMLFormElement) => void,
+  savedBook?: BookInput,
 ) {
   const [result, setResult] = useState(scan?.lookup);
   const review = result && reviewLookup(media, result);
@@ -48,12 +51,13 @@ export function useCompletion(
               ? draft.metadata?.artist_credit || draft.creator
               : draft[key];
         return (
-          !opt.weak &&
+          opt.weak === !!scan.chosenWeak &&
           opt.value === String(value ?? "") &&
           opt.sources.some((s) => s === scan.source)
         );
       });
-      if (choice) selected[key] = choice;
+      if (choice)
+        selected[key] = { ...choice, sources: choice.sources.filter((s) => s === scan.source) };
     }
     return selected;
   });
@@ -112,13 +116,16 @@ export function useCompletion(
     }
     if (Object.keys(added).length) {
       setApplied((prev) => ({ ...prev, ...added }));
-      changed();
+      changed(form);
     }
     return Object.keys(added).length;
   }
 
   function receive(form: HTMLFormElement, next: LookupResult) {
     setResult(next);
+    // A saved record or previous selection is preview-only. Don't add
+    // fields from another edition while the owner is comparing providers.
+    if (savedBook || (media === "book" && Object.keys(applied).length)) return 0;
     const details = reviewLookup(media, next);
     const suggestions = details.fill;
     for (const key of details.fields.keys()) {
@@ -127,6 +134,54 @@ export function useCompletion(
     }
     for (const key of skipped) delete suggestions[key];
     return fill(form, suggestions);
+  }
+
+  function original(key: LookupKey) {
+    return String((key !== "discogs_id" && savedBook ? savedBook[key] : null) ?? "");
+  }
+
+  function adoptBook(form: HTMLFormElement, row: LookupRow) {
+    if (media !== "book" || !review?.rows.includes(row)) return;
+    const changes = [];
+    const replacements = [];
+    for (const key of bookFields) {
+      const field = form.elements.namedItem(key);
+      if (
+        skipped.includes(key) ||
+        !(field instanceof HTMLInputElement) ||
+        field.matches(":disabled") ||
+        field.value !== (applied[key]?.value ?? original(key))
+      )
+        continue;
+      const value = String(row[key] ?? "").trim();
+      // Remove stale autofill from the previous version, but never erase
+      // saved facts when the new source lacks a field.
+      if (!value && !applied[key]) continue;
+      if (value && original(key) && value !== field.value)
+        replacements.push(`${fieldName(media, key)} · ${field.value} → ${value}`);
+      changes.push({ key, field, value });
+    }
+    if (!changes.length) return "已保留手填内容，没有可替换的字段。";
+    if (
+      replacements.length &&
+      !window.confirm(
+        [
+          `使用 ${row.source} 替换以下内容？`,
+          ...replacements,
+          "手填内容保留，保存修改后才会写入收藏。",
+        ].join("\n"),
+      )
+    )
+      return;
+    const next = { ...applied };
+    for (const { key, field, value } of changes) {
+      field.value = value || original(key);
+      if (value) next[key] = { value, sources: [row.source], weak: !!row.weak };
+      else delete next[key];
+    }
+    setApplied(next);
+    changed(form);
+    return "";
   }
 
   // A catalog number can span multiple pressings. Only borrow descriptive
@@ -148,7 +203,8 @@ export function useCompletion(
       if (vinyl && key === "creator") setArtist(priorArtist);
       else {
         const field = form.elements.namedItem(key);
-        if (field instanceof HTMLInputElement) field.value = "";
+        if (field instanceof HTMLInputElement && field.value === applied[key].value)
+          field.value = original(key);
       }
       setApplied((prev) => {
         const next = { ...prev };
@@ -156,13 +212,13 @@ export function useCompletion(
         return next;
       });
     }
-    changed();
+    changed(form);
   }
 
-  function reset(form: HTMLFormElement | null) {
+  function reset(form: HTMLFormElement | null, keepEdits = false) {
     undo(form);
     setResult(undefined);
-    setSkipped([]);
+    if (!keepEdits) setSkipped([]);
   }
 
   function badge(name: string) {
@@ -177,7 +233,8 @@ export function useCompletion(
         aria-label={`还原${fieldName(media, key)}`}
         onClick={(e) => undo(e.currentTarget.form, key)}
       >
-        {info.sources.join("、")} ×
+        {info.sources.join("、")}
+        {media === "book" && info.weak ? " · 待核对" : ""} ×
       </button>
     );
   }
@@ -191,12 +248,15 @@ export function useCompletion(
     }
   }
   const open = [...(review?.fields ?? [])].filter(
-    ([key]) => !applied[key] && !skipped.includes(key),
+    ([key]) => !applied[key] && !skipped.includes(key) && !original(key),
   );
   return {
     media,
     result,
     rows: review?.rows,
+    recommendation: review?.recommendation,
+    saved: !!savedBook,
+    adoptBook,
     applied,
     open,
     edited,

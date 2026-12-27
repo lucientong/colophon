@@ -79,3 +79,63 @@ test("physical details, unverified product formats and ambiguous releases never 
   assert.equal(reviewLookup("game", { source: "UPCitemdb", candidate: item }).batchSafe, false);
   assert.equal(reviewLookup("book", { source: "MusicBrainz", candidate: item }).draft.title, "");
 });
+
+const transliteration: LookupCandidate = {
+  title: "Chao Xi Zhi Men",
+  creator: "Bei Feng",
+  publisher_or_label: "Qing Feng",
+  release_year: 2014,
+  source: "Open Library",
+};
+const original: LookupCandidate = {
+  title: "潮汐之門",
+  creator: "北風",
+  publisher_or_label: "清風",
+  release_year: 2014,
+  source: "Google Books",
+};
+
+test("same-ISBN original script can populate a draft but conflicting sources still block bulk save", () => {
+  for (const choices of [
+    [original, transliteration],
+    [transliteration, original],
+  ]) {
+    const review = reviewLookup("book", { source: "Open Library", candidate: null, choices });
+    assert.equal(review.draft.title, original.title);
+    assert.equal(review.draft.creator, original.creator);
+    assert.equal(review.draft.publisher_or_label, original.publisher_or_label);
+    assert.equal(review.recommendation?.source, "Google Books");
+    assert.equal(review.batchSafe, false);
+    assert.equal(review.fields.get("title")?.length, 2);
+  }
+});
+
+test("a likely original script without ISBN remains an explicit whole-record suggestion", () => {
+  const weak = { ...original, weak: true, release_year: 2025 };
+  for (const choices of [
+    [weak, transliteration],
+    [transliteration, weak],
+  ]) {
+    const review = reviewLookup("book", { source: "Open Library", candidate: null, choices });
+    assert.equal(review.draft.title, transliteration.title);
+    assert.equal(review.draft.creator, transliteration.creator);
+    assert.equal(review.draft.release_year, transliteration.release_year);
+    assert.equal(review.recommendation?.title, original.title);
+    assert.equal(review.recommendation?.weak, true);
+    assert.equal(review.batchSafe, false);
+  }
+});
+
+test("ordinary English, inconsistent dates and incomplete or ambiguous editions are not auto-replaced", () => {
+  for (const choices of [
+    [original, { ...transliteration, title: "The Door Of Tide" }],
+    [original, { ...transliteration, title: "Go To Me Now" }],
+    [original, { ...transliteration, release_year: 2025 }],
+    [{ ...original, creator: null }, transliteration],
+    [{ ...original, ambiguous: true }, transliteration],
+  ]) {
+    const review = reviewLookup("book", { source: "Open Library", candidate: null, choices });
+    assert.equal(review.draft.title, "");
+    assert.equal(review.batchSafe, false);
+  }
+});

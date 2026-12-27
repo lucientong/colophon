@@ -3,6 +3,7 @@ import type { Media } from "../shared/media.ts";
 import { publicMetadata, publicTextKeys } from "../shared/public-media.ts";
 import type { BookEnv } from "./books.ts";
 import { cover, fullSignature, vaultImage } from "./grants.ts";
+import { imageRole } from "./image-role.ts";
 
 type Env = {
   Bindings: BookEnv["Bindings"] & {
@@ -25,16 +26,20 @@ const attributes = Object.entries(publicTextKeys).flatMap(([media, keys]) => {
 const fields = `i.id, i.media_type, i.title, i.original_title, i.creator, i.publisher_or_label,
   i.region, i.language, i.release_year, i.edition_note, i.has_signed,
   CASE i.media_type ${attributes.join(" ")} ELSE '{}' END AS display_json,
-  (SELECT p.id FROM public_images p WHERE p.item_id=i.id AND ${cover}) AS cover_id`;
+  (SELECT p.id FROM public_images p WHERE p.item_id=i.id AND ${cover}) AS cover_id,
+  (SELECT p.id FROM public_images p WHERE i.media_type='book' AND p.item_id=i.id
+    AND p.image_type='spine' AND ${vaultImage} ORDER BY p.sort_order,p.id LIMIT 1) AS spine_id`;
 const source = "FROM public_items i JOIN items a ON a.id=i.id";
 function summary(value: unknown) {
-  const { display_json, has_signed, ...row } = value as {
+  const { display_json, has_signed, spine_id, ...row } = value as {
     media_type: Media;
     display_json: string;
+    spine_id: string | null;
     has_signed: number;
   };
   return {
     ...row,
+    ...(spine_id ? { spine_id } : {}),
     metadata: publicMetadata(row.media_type, JSON.parse(display_json)),
     has_signed: has_signed === 1,
   };
@@ -50,7 +55,7 @@ publicBooks.get("/index", list);
 publicBooks.get("/items/:id", async (c) => {
   if (!c.env?.DB) return c.json({ error: "unavailable" }, 503);
   const { results } = await c.env.DB.prepare(`SELECT ${fields},
-    (SELECT json_group_array(json_object('id',p.id,'image_type',p.image_type) ORDER BY p.sort_order,p.id)
+    (SELECT json_group_array(json_object('id',p.id,'image_type',${imageRole}) ORDER BY p.sort_order,p.id)
       FROM public_images p WHERE p.item_id=i.id AND ${vaultImage}) AS images_json,
     (SELECT json_group_array(CASE WHEN ${fullSignature}
       THEN json_object('signer_name',s.signer_name,'signed_date',s.signed_date,

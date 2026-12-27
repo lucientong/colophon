@@ -9,8 +9,8 @@ import { Camera } from "./camera.tsx";
 import type { Selection } from "./editor.tsx";
 import { statusSummary } from "./lifecycle.tsx";
 import { DiscogsLink, networks, sourceLink, sourcesFor } from "./lookup.tsx";
-import { readReferencePreference } from "./preferences.ts";
-import { lookupRows, needsEnrichment } from "./review-lookup.ts";
+import { readReferencePreference, remember } from "./preferences.ts";
+import { lookupRows, needsEnrichment, reviewLookup } from "./review-lookup.ts";
 import { saveScans } from "./scan-batch.ts";
 import { type Library, ScanCatalog } from "./scan-catalog.tsx";
 import { referenceIndex, scanDrafts } from "./scan-drafts.ts";
@@ -24,6 +24,7 @@ import {
 } from "./scan-lookup.ts";
 import { ScanOrganizer } from "./scan-organizer.tsx";
 import { ScanPhoto } from "./scan-photo.tsx";
+import { autoMode, type ScanLock, type ScanMode } from "./scan-policy.ts";
 import {
   batchReady,
   failedSources,
@@ -40,8 +41,6 @@ function focusReader(input: HTMLInputElement | null) {
   if (!window.matchMedia("(pointer: coarse)").matches) input?.focus({ preventScroll: true });
 }
 
-type ScanLock = Media | "cd" | "";
-
 function fitsReference(entry: PendingScan, draft: NonNullable<PendingScan["draft"]>) {
   if (!entry.medium) return true;
   return (
@@ -55,8 +54,8 @@ type Props = {
   sync: ReturnType<typeof useScanSync>;
   smart: boolean;
   setSmart: (enabled: boolean) => void;
-  mode: Mode | "";
-  setMode: (mode: Mode | "") => void;
+  mode: ScanMode;
+  setMode: (mode: ScanMode) => void;
   lock: ScanLock;
   setLock: (media: ScanLock) => void;
   finishBatch: (message: string) => void;
@@ -146,16 +145,25 @@ export function Scanner({
   const [selected, setSelected] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
+  const automatic = mode === "auto";
+  const explicit = mode === "google" ? "booksGoogle" : mode;
   const canEnrich =
     !!session.gemini &&
-    (mode === "books" ||
+    (automatic ||
+      mode === "books" ||
       mode === "booksGoogle" ||
       mode === "records" ||
       (mode === "product" && !!lock));
   const enrich = canEnrich && smart;
 
-  function change(next: Mode | "") {
-    if (!next || next === "book" || next === "vinyl" || (next === "product" && !lock))
+  function change(next: ScanMode) {
+    if (
+      next !== mode ||
+      !next ||
+      next === "book" ||
+      next === "vinyl" ||
+      (next === "product" && !lock)
+    )
       setSmart(false);
     switchMode(next);
   }
@@ -178,9 +186,10 @@ export function Scanner({
     if (
       busy.current ||
       !entries.length ||
-      !window.confirm(
-        `确认将以下 ${entries.length} 件加入私密收藏？${waiting.size ? "\n仍在进行的补查将停止。" : ""}\n${entries.map((e) => e.draft?.title).join("、")}`,
-      )
+      (!(automatic && entries.length === 1 && !waiting.size && !entries[0]?.writeWarning) &&
+        !window.confirm(
+          `确认将以下 ${entries.length} 件加入私密收藏？${waiting.size ? "\n仍在进行的补查将停止。" : ""}\n${entries.map((e) => e.draft?.title).join("、")}`,
+        ))
     )
       return;
     busy.current = true;
@@ -219,40 +228,40 @@ export function Scanner({
     if (!Object.hasOwn(mediaNames, picked) || scanMedium(code) === target) return;
     remove(code.scanId);
     setSelected((ids) => ids.filter((id) => id !== code.scanId));
-    setQueue((items) =>
-      items.map((item) => {
-        if (item.scanId !== code.scanId) return item;
-        const medium = picked as Media;
-        // Keep an unclassified product title only on first assignment. A later
-        // correction drops every source, retry and suggestion for the old medium.
-        if (
-          !item.medium &&
-          item.lookupMode === "product" &&
-          item.lookup &&
-          medium !== "book" &&
-          medium !== "vinyl"
-        ) {
-          return { ...item, medium, draft: item.draft && { ...item.draft, media_type: medium } };
-        }
-        const { value, kind, key, scanId, writeWarning, paidFor } = item;
-        const entry: PendingScan = {
-          value,
-          kind,
-          key,
-          scanId,
-          writeWarning,
-          paidFor,
-          medium,
-          recordFormat: medium === "vinyl" ? (target === "cd" ? "cd" : "vinyl") : undefined,
-        };
-        const ref = references.get(key);
-        if (ref && fitsReference(entry, ref)) {
-          entry.draft = ref;
-          entry.source = "私有资料库";
-        }
-        return entry;
-      }),
-    );
+    const medium = picked as Media;
+    const { value, kind, key, scanId, writeWarning, paidFor } = code;
+    const entry: PendingScan = {
+      value,
+      kind,
+      key,
+      scanId,
+      writeWarning,
+      paidFor,
+      medium,
+      recordFormat: medium === "vinyl" ? (target === "cd" ? "cd" : "vinyl") : undefined,
+    };
+    const ref = references.get(key);
+    const route = automatic && autoMode(code, target as ScanLock, session);
+    const keepProduct =
+      !code.medium &&
+      code.lookupMode === "product" &&
+      code.lookup &&
+      medium !== "book" &&
+      medium !== "vinyl";
+    if (ref && fitsReference(entry, ref)) {
+      entry.draft = ref;
+      entry.source = "私有资料库";
+    } else if (keepProduct) {
+      Object.assign(entry, code, {
+        medium,
+        draft: code.draft && { ...code.draft, media_type: medium },
+      });
+    } else if (route && !matches.has(key) && !ref) {
+      entry.lookupMode = route;
+      entry.lookupSources = sourcesFor(route, session, entry.recordFormat);
+      enqueue(entry, false);
+    }
+    setQueue((items) => items.map((item) => (item.scanId === scanId ? entry : item)));
     focusReader(field.current);
   }
 
@@ -321,11 +330,13 @@ export function Scanner({
         setMessage(`${code.value} 已在队列，已忽略重复扫码。`);
       } else {
         seen.add(code.key);
+        const route = explicit === "auto" ? autoMode(code, selection, session) : explicit;
         const eligible =
-          mode && medium(mode) === "book"
+          route && medium(route) === "book"
             ? code.kind.startsWith("ISBN")
             : code.key.length === 13 && code.value.length !== 8;
-        const media = lock || (mode && mode !== "product" && eligible ? medium(mode) : undefined);
+        const media =
+          lock || (route && route !== "product" && eligible ? medium(route) : undefined);
         const entry: PendingScan = {
           ...code,
           scanId: scanId(),
@@ -340,18 +351,22 @@ export function Scanner({
             entry.source = "私有资料库";
           } else if (ref) {
             entry.note = "资料库媒介不同，请核对后添加。";
-          } else if (mode && eligible) {
-            entry.lookupMode = mode;
-            entry.lookupSources = sourcesFor(mode, session, entry.recordFormat);
+          } else if (route && eligible) {
+            entry.lookupMode = route;
+            entry.lookupSources =
+              mode === "google" ? ["Google Books"] : sourcesFor(route, session, entry.recordFormat);
             const target = scanMedium(entry);
             enqueue(entry, enrich && !!target && !entry.paidFor?.includes(target));
-          } else if (mode) entry.note = "此号码不适用当前查询方式，请核对媒介。";
+          } else if (mode && !possibleRecording(code.key))
+            entry.note = "此号码不适用当前查询方式，请核对媒介。";
           else if (!media && code.kind.startsWith("ISBN") && !possibleRecording(code.key))
             entry.medium = "book";
         }
         setQueue((items) => [entry, ...items]);
         setMessage(
-          `已加入 ${code.value} · ${matches.has(code.key) ? (matches.get(code.key)?.every((b) => isFormer(b.status)) ? "曾拥有" : "已经收过") : entry.draft ? "已匹配私有资料库" : "还没收过这个条码"}`,
+          mode === "auto" && entry.lookupMode
+            ? ""
+            : `已加入 ${code.value} · ${matches.has(code.key) ? (matches.get(code.key)?.every((b) => isFormer(b.status)) ? "曾拥有" : "已经收过") : entry.draft ? "已匹配私有资料库" : "还没收过这个条码"}`,
         );
       }
       return true;
@@ -361,6 +376,8 @@ export function Scanner({
       setQueue,
       seen,
       mode,
+      explicit,
+      selection,
       enqueue,
       references,
       lock,
@@ -415,6 +432,7 @@ export function Scanner({
   return (
     <dialog
       className="book-editor scanner"
+      data-viewfinder={(automatic && camera) || undefined}
       aria-labelledby="scan-heading"
       ref={dialog}
       onCancel={(event) => {
@@ -438,6 +456,67 @@ export function Scanner({
         </button>
       </div>
       <div className="editor-content" inert={saving || sync.loading}>
+        <div className="scan-mode">
+          <label>
+            扫码后
+            <select
+              disabled={loading}
+              value={mode}
+              onChange={(e) => {
+                const v = e.currentTarget.value;
+                if (v === "" || v === "auto") remember("colophon.owner.scan", v || "local");
+                change(
+                  v === "auto" || v === "google"
+                    ? v
+                    : Object.hasOwn(networks, v)
+                      ? (v as Mode)
+                      : "",
+                );
+                setMessage("");
+                focusReader(field.current);
+              }}
+            >
+              <option value="auto">自动联网查资料</option>
+              <option value="">只查我的收藏</option>
+              {booksAllowed && <option value="books">多源查书 · Open Library、Wikidata</option>}
+              {booksAllowed && session.googleBooks && (
+                <option value="booksGoogle">多源查书 + Google Books</option>
+              )}
+              {recordsAllowed && (recordFormat !== "cd" || session.discogs) && (
+                <option value="records">多源查{recordFormats[recordFormat]}</option>
+              )}
+              {(!lock || (!booksAllowed && !recordsAllowed)) && (
+                <option value="product">查商品 · UPCitemdb</option>
+              )}
+              {booksAllowed && session.googleBooks && (
+                <option value="google">只查 Google Books</option>
+              )}
+              {booksAllowed && <option value="book">查书 · Open Library</option>}
+              {recordsAllowed && (
+                <option value="vinyl">查{recordFormats[recordFormat]} · MusicBrainz</option>
+              )}
+            </select>
+          </label>
+          {explicit === "auto" ? (
+            <details className="scan-disclosure">
+              <summary>只发未匹配的条码，不传照片 · 查看来源</summary>
+              <p>
+                书籍查{" "}
+                {sourcesFor(session.googleBooks ? "booksGoogle" : "books", session).join("、")}
+                。其他商品查 UPCitemdb。唱片请选媒介，查{" "}
+                {sourcesFor("records", session, recordFormat).join("、")}。
+              </p>
+            </details>
+          ) : (
+            <p className="scan-disclosure">
+              {mode === "google"
+                ? "本轮仅发送未匹配的 ISBN 至 Google Books。"
+                : explicit
+                  ? `本轮仅发送未匹配的${medium(explicit) === "book" ? " ISBN" : "商品条码"}至 ${sourcesFor(explicit, session, recordsAllowed ? recordFormat : undefined).join("、")}。`
+                  : "仅在本机查重。联网查询或确认补查后才会发送条码。"}
+            </p>
+          )}
+        </div>
         {camera && <Camera signal={signal} onRead={add} stop={stop} />}
         <div className="scan-capture">
           <button
@@ -495,7 +574,7 @@ export function Scanner({
             placeholder="扫码枪回车或手输条码"
           />
           <button type="submit" className="primary">
-            加入
+            {automatic ? "查询" : "加入"}
           </button>
         </form>
         {session.gemini && (
@@ -516,129 +595,92 @@ export function Scanner({
             没条码？输线索/拍照查
           </button>
         )}
-        <fieldset className="scan-lock" aria-label="本轮扫码媒介">
-          {(["", "book", "vinyl", "game", "model_kit", "figure", "gacha", "other"] as const).map(
-            (m) => (
-              <button
-                type="button"
-                key={m}
-                disabled={loading}
-                aria-pressed={lock === m}
-                aria-label={m === "model_kit" ? mediaNames[m] : undefined}
-                onClick={() => {
-                  if (m !== lock) {
-                    if (mode === "product" && !m) {
-                      stopSuggestions();
-                      setSmart(false);
+        <details key={automatic ? "auto" : "manual"} open={!automatic} className="scan-settings">
+          <summary hidden={!automatic}>
+            {lock ? (selection === "cd" ? "CD" : mediaNames[lock]) : "自动判断媒介"} · 切换媒介
+            {session.gemini ? (enrich ? " · 已开智能补查" : " / 智能补查") : ""}
+          </summary>
+          <fieldset className="scan-lock" aria-label="本轮扫码媒介">
+            {(["", "book", "vinyl", "game", "model_kit", "figure", "gacha", "other"] as const).map(
+              (m) => (
+                <button
+                  type="button"
+                  key={m}
+                  disabled={loading}
+                  aria-pressed={lock === m}
+                  aria-label={m === "model_kit" ? mediaNames[m] : undefined}
+                  onClick={() => {
+                    if (m !== lock) {
+                      if (mode === "product" && !m) {
+                        stopSuggestions();
+                        setSmart(false);
+                      }
+                      setLock(m);
+                      const compatible =
+                        explicit === "auto" ||
+                        (mode === "product"
+                          ? m !== "book" && m !== "vinyl"
+                          : explicit && (!m || medium(explicit) === m));
+                      if (!compatible || (mode === "records" && selection === "cd")) change("");
+                      setMessage("");
                     }
-                    setLock(m);
-                    const compatible =
-                      mode === "product"
-                        ? m !== "book" && m !== "vinyl"
-                        : mode && (!m || medium(mode) === m);
-                    if (!compatible || (mode === "records" && selection === "cd")) change("");
-                    setMessage("");
-                  }
-                  focusReader(field.current);
-                }}
-              >
-                {m === "model_kit" ? "模型积木" : m ? mediaNames[m] : "自动"}
-              </button>
-            ),
-          )}
-        </fieldset>
-        {lock === "vinyl" && (
-          <fieldset className="scan-lock scan-format" aria-label="本轮唱片介质">
-            {(["vinyl", "cd"] as const).map((format) => (
-              <button
-                type="button"
-                key={format}
-                disabled={loading}
-                aria-pressed={selection === format}
-                onClick={() => {
-                  // Switching away from CD would add a network the user has
-                  // not selected. Require an explicit new choice in that case.
-                  if (
-                    mode === "records" &&
-                    format !== selection &&
-                    (selection === "cd" || !session.discogs)
-                  )
-                    change("");
-                  setLock(format);
-                  focusReader(field.current);
-                }}
-              >
-                {recordFormats[format]}
-              </button>
-            ))}
+                    focusReader(field.current);
+                  }}
+                >
+                  {m === "model_kit" ? "模型积木" : m ? mediaNames[m] : "自动"}
+                </button>
+              ),
+            )}
           </fieldset>
-        )}
-        <div className="scan-mode">
-          <label>
-            查询
-            <select
-              disabled={loading}
-              value={mode}
-              onChange={(e) => {
-                const v = e.currentTarget.value;
-                change(Object.hasOwn(networks, v) ? (v as Mode) : "");
-                setMessage("");
-                focusReader(field.current);
-              }}
-            >
-              <option value="">只查我的收藏</option>
-              {booksAllowed && <option value="books">多源查书 · Open Library、Wikidata</option>}
-              {booksAllowed && session.googleBooks && (
-                <option value="booksGoogle">多源查书 + Google Books</option>
-              )}
-              {recordsAllowed && (recordFormat !== "cd" || session.discogs) && (
-                <option value="records">多源查{recordFormats[recordFormat]}</option>
-              )}
-              {(!lock || (!booksAllowed && !recordsAllowed)) && (
-                <option value="product">查商品 · UPCitemdb</option>
-              )}
-              {booksAllowed && <option value="book">查书 · Open Library</option>}
-              {recordsAllowed && (
-                <option value="vinyl">查{recordFormats[recordFormat]} · MusicBrainz</option>
-              )}
-            </select>
-          </label>
-          <p>
-            {mode
-              ? `本轮仅发送未匹配的${medium(mode) === "book" ? " ISBN" : "商品条码"}至 ${sourcesFor(mode, session, recordsAllowed ? recordFormat : undefined).join("、")}。`
-              : "仅在本机查重。联网查询或确认补查后才会发送条码。"}
-          </p>
-        </div>
-        {canEnrich && (
-          <label className="scan-smart">
-            <input
-              type="checkbox"
-              disabled={loading}
-              checked={enrich}
-              onChange={(event) => {
-                const checked = event.target.checked;
-                if (!checked) stopSuggestions();
-                setSmart(checked);
-                focusReader(field.current);
-              }}
-            />
-            <span>
-              本轮智能补查 · 可能收费
-              <small>
-                新码资料不全时，仅向 Gemini 和 Google 搜索发送条码与媒介。结果仅供参考。
-              </small>
-            </span>
-          </label>
-        )}
-        {!canEnrich && (
-          <p className="scan-warning">
-            {!session.gemini
-              ? "智能补查暂未配置。"
-              : selection === "cd" && !session.discogs
-                ? "智能补查 · 可能收费。可在队列中逐条确认补查。"
-                : "智能补查可能收费。队列中选好媒介可逐条补查，多源查询或指定媒介查商品可整轮补查。"}
-          </p>
-        )}
+          {lock === "vinyl" && (
+            <fieldset className="scan-lock scan-format" aria-label="本轮唱片介质">
+              {(["vinyl", "cd"] as const).map((format) => (
+                <button
+                  type="button"
+                  key={format}
+                  disabled={loading}
+                  aria-pressed={selection === format}
+                  onClick={() => {
+                    // Switching away from CD would add a network the user has
+                    // not selected. Require an explicit new choice in that case.
+                    if (
+                      mode === "records" &&
+                      format !== selection &&
+                      (selection === "cd" || !session.discogs)
+                    )
+                      change("");
+                    setLock(format);
+                    focusReader(field.current);
+                  }}
+                >
+                  {recordFormats[format]}
+                </button>
+              ))}
+            </fieldset>
+          )}
+          {canEnrich && (
+            <label className="scan-smart">
+              <input
+                type="checkbox"
+                disabled={loading}
+                checked={enrich}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  if (!checked) stopSuggestions();
+                  setSmart(checked);
+                  focusReader(field.current);
+                }}
+              />
+              <span>
+                本轮智能补查 · 可能收费
+                <small>缺资料时发送条码和媒介给 Gemini 与 Google 搜索。</small>
+              </span>
+            </label>
+          )}
+          {!canEnrich && session.gemini && (
+            <p className="scan-warning">智能补查可能收费，可逐条选择。</p>
+          )}
+        </details>
         <p role="status">{message}</p>
         <ScanOrganizer
           open={organizing}
@@ -694,6 +736,14 @@ export function Scanner({
               code.lookup && "choices" in code.lookup
                 ? lookupRows(code.lookup).filter((r) => !r.weak)
                 : [];
+            const suggested =
+              (automatic || mode === "google") &&
+              !allowed &&
+              !pending &&
+              code.medium === "book" &&
+              code.lookup
+                ? reviewLookup("book", code.lookup).recommendation
+                : undefined;
             const failed = !!failedSources(code.lookup).length;
             const draft = code.draft;
             const needsMedia =
@@ -756,7 +806,9 @@ export function Scanner({
                   <p className="scan-amber">可能为黑胶或其他音像制品，请核对媒介。</p>
                 )}
                 {code.writeWarning && <p role="alert">{code.writeWarning}</p>}
-                {code.note && <p className={failed ? "scan-amber" : undefined}>{code.note}</p>}
+                {code.note && (!automatic || !draft) && (
+                  <p className={failed ? "scan-amber" : undefined}>{code.note}</p>
+                )}
                 {releaseUrl && (
                   <a
                     className="discogs-lookup"
@@ -777,7 +829,40 @@ export function Scanner({
                   !draft &&
                   !copies.length &&
                   !code.lookup.guidance && <p>未查到同码版本，可手填或载入清单。</p>}
-                {draft?.title && (
+                {suggested && !copies.length && (
+                  <div className="scan-recommend" aria-live="polite">
+                    <b>{suggested.title}</b>
+                    <p>
+                      {[suggested.creator, suggested.publisher_or_label, suggested.release_year]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                    <small>
+                      {suggested.source} ·{" "}
+                      {suggested.weak ? "未返回 ISBN，请核对版本" : "同码候选，请核对版本"}
+                    </small>
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={() =>
+                        leave({
+                          mode: "new",
+                          scan: {
+                            ...code,
+                            defaults: sync.defaults,
+                            chosen: true,
+                            chosenWeak: !!suggested.weak,
+                            draft: suggestion("book", suggested),
+                            source: suggested.source,
+                          },
+                        })
+                      }
+                    >
+                      用这份资料填写
+                    </button>
+                  </div>
+                )}
+                {!suggested && draft?.title && (
                   <div className="scan-found">
                     <b>{draft.title}</b>
                     <p>
@@ -964,13 +1049,22 @@ export function Scanner({
                     </span>
                     <button
                       type="button"
-                      className={quickSave ? undefined : "primary"}
-                      disabled={needsMedia || loading || saving}
+                      className={quickSave || suggested ? undefined : "primary"}
+                      disabled={
+                        needsMedia ||
+                        loading ||
+                        saving ||
+                        (automatic && pending && sources?.[0] !== "Gemini")
+                      }
                       onClick={() =>
                         leave({ mode: "new", scan: { ...code, defaults: sync.defaults } })
                       }
                     >
-                      核对后添加
+                      {automatic && pending && sources?.[0] !== "Gemini"
+                        ? "正在查资料…"
+                        : suggested
+                          ? "查看其他资料"
+                          : "核对后添加"}
                     </button>
                     {retrySave && (
                       <button
@@ -988,7 +1082,7 @@ export function Scanner({
                         disabled={loading || saving}
                         onClick={() => void confirmBatch([code])}
                       >
-                        确认添加
+                        {automatic ? "加入私密收藏" : "确认添加"}
                       </button>
                     )}
                   </div>

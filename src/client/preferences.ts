@@ -2,6 +2,7 @@ export type Theme = "auto" | "light" | "dark";
 export type OwnerView = "catalog" | "study";
 
 type Preferences = {
+  "colophon.owner.scan": "local" | "auto";
   "colophon.owner.references": "on" | "off";
   "colophon.theme": Theme;
   "colophon.owner.view": OwnerView;
@@ -39,4 +40,8 @@ export function readTheme() {
 
 export function readReferencePreference() {
   return read("colophon.owner.references") === "on";
+}
+
+export function readScanMode(): "auto" | "" {
+  return read("colophon.owner.scan") === "local" ? "" : "auto";
 }

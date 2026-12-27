@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import type { Book } from "../shared/books.ts";
 import type { BookEnv } from "./books.ts";
+import { imageRole } from "./image-role.ts";
 import { type PurchaseRow, purchaseData } from "./purchase.ts";
 
 // Enumerate the owner-visible catalogue, not the database. Do not expose object keys,
@@ -27,7 +28,7 @@ export function registerExport(
         `${itemsSql} ORDER BY i.id`,
         "SELECT id,code,name,room,notes,photo_r2_key IS NOT NULL AS has_photo,created_at,updated_at FROM shelf_slots ORDER BY id",
         "SELECT id,item_id,signer_name,signed_date,signed_location,inscription,story_note,image_id,is_public,created_at FROM signatures ORDER BY id",
-        "SELECT id,item_id,image_type,is_public,caption,sort_order,created_at FROM item_images ORDER BY id",
+        `SELECT p.id,p.item_id,${imageRole} AS image_type,p.is_public,p.caption,p.sort_order,p.created_at FROM item_images p JOIN items a ON a.id=p.item_id ORDER BY p.id`,
       ].map((sql) => db.prepare(`${sql} LIMIT ? OFFSET ?`).bind(size, Number(page) * size)),
     );
     if (!items || !shelves || !signatures || !images) throw new Error("Incomplete export");

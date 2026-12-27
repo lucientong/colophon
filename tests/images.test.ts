@@ -143,6 +143,7 @@ test("admin images and maintenance require Access and owner URLs are never serve
     ["GET", `${path}/x?size=full`],
     ["POST", path],
     ["DELETE", `${path}/x`],
+    ["PATCH", `${path}/x`],
     ["POST", "/images/cleanup"],
   ] as const) {
     const res = await app.request(`/api/admin${url}`, { method });
@@ -501,4 +502,128 @@ test("concurrent publication changes reject the pending private append and recla
   assert.equal((await upload()).status, 409);
   assert.equal(files.size, 0);
   assert.deepEqual(await state(), { revision: 2, images: [] });
+});
+
+function assign(id: string, revision: number, image_type: string, extra = {}) {
+  return images.request(
+    `${path}/${id}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ revision, image_type, ...extra }),
+    },
+    env,
+  );
+}
+test("assignments retain objects and metadata, enforce ownership, signature and revision guards", async () => {
+  const first = await add();
+  assert.equal((await assign(first, 2, "title_page")).status, 400);
+  db.exec(
+    "UPDATE items SET media_type='book',extra_metadata='{\"aliases\":\"旧名\"}' WHERE id='a'",
+  );
+  const detail = form(2);
+  detail.set("image_type", "detail");
+  detail.set("caption", "我的照片");
+  assert.equal((await upload(detail)).status, 200);
+  const second = (await state()).images[1]?.id;
+  assert.ok(second);
+  const before = [...files.keys()];
+  for (const [id, revision, role, status] of [
+    [second, 3, "other", 400],
+    [second, 3, "cover", 409],
+    [first, 2, "spine", 409],
+    ["missing", 3, "detail", 404],
+  ] as const)
+    assert.equal((await assign(id, revision, role)).status, status);
+  assert.equal((await assign(second, 3, "title_page", { is_public: 1 })).status, 400);
+  db.exec("UPDATE item_images SET is_public=1");
+  const changed = await assign(second, 3, "title_page");
+  assert.equal(changed.status, 200);
+  assert.deepEqual(await changed.json(), {
+    revision: 4,
+    images: [
+      { id: first, caption: null, image_type: "cover" },
+      { id: second, caption: "我的照片", image_type: "title_page" },
+    ],
+  });
+  assert.equal(
+    db.prepare("SELECT is_public FROM item_images WHERE id=?").get(second)?.is_public,
+    0,
+  );
+  assert.equal((await assign(first, 4, "title_page")).status, 409);
+  assert.equal(
+    (
+      await books.request(
+        "/items/a",
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ revision: 4, title: "书名" }),
+        },
+        env,
+      )
+    ).status,
+    200,
+  );
+  assert.equal((await state()).images[1]?.image_type, "title_page");
+  assert.equal((await assign(second, 5, "spine")).status, 200);
+  assert.equal((await assign(first, 6, "spine")).status, 409);
+  assert.equal(
+    db.prepare("SELECT extra_metadata FROM items WHERE id='a'").get()?.extra_metadata,
+    '{"aliases":"旧名"}',
+  );
+  assert.equal((await assign(first, 6, "signature")).status, 200);
+  db.prepare(
+    "INSERT INTO signatures(id,item_id,signer_name,image_id) VALUES ('sign','a','甲',?)",
+  ).run(first);
+  assert.deepEqual(await (await assign(first, 7, "cover")).json(), { error: "signature_conflict" });
+  assert.equal((await state()).revision, 7);
+  assert.deepEqual([...files.keys()], before);
+});
+
+test("visitor spine and title page require separate current grants and never reinterpret obi", async () => {
+  db.exec("UPDATE items SET media_type='book' WHERE id='a'");
+  for (const [index, type] of ["obi", "spine", "title_page"].entries()) {
+    const data = form(index + 1);
+    data.set("image_type", type);
+    assert.equal((await upload(data)).status, 200);
+  }
+  const [band, spine, leaf] = (await state()).images;
+  assert.ok(band && spine && leaf);
+  assert.equal(band.image_type, "obi");
+  const exported = await (await books.request("/export?page=0", {}, env)).json();
+  assert.equal(
+    exported.images.find((i: { id: string }) => i.id === leaf.id).image_type,
+    "title_page",
+  );
+  const projection = async () =>
+    (await (await app.request("/api/public/items/a", {}, env)).json()).item;
+  db.exec("UPDATE items SET visibility='public' WHERE id='a'");
+  assert.deepEqual(await (await assign(leaf.id, 4, "cover")).json(), { error: "public_item" });
+  const grant = async (revision: number, image_ids: string[]) => {
+    const response = await books.request(
+      "/items/a/grants",
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ revision, image_ids, signature_ids: [], confirm_public: true }),
+      },
+      env,
+    );
+    assert.equal(response.status, 200);
+  };
+  await grant(4, [spine.id, leaf.id]);
+  const item = await projection();
+  assert.equal(item.spine_id, spine.id);
+  assert.deepEqual(
+    item.images.find((i: { id: string }) => i.id === leaf.id),
+    { id: leaf.id, image_type: "title_page" },
+  );
+  const index = async () => (await app.request("/api/public/index", {}, env)).text();
+  assert.ok((await index()).includes(spine.id));
+  assert.ok(!(await index()).includes(leaf.id));
+  await grant(5, []);
+  for (const text of [await index(), JSON.stringify(await projection())]) {
+    assert.ok(!text.includes(leaf.id) && !text.includes(spine.id) && !text.includes("_colophon"));
+  }
 });

@@ -86,18 +86,19 @@ function loadData(db, bytes) {
 
 function references(db) {
   const keys = new Map();
-  function add(key, thumb, cover = false) {
+  // A detail promoted to cover retains the original 2000px rendition.
+  function add(key, thumb) {
     check(!keys.has(key) && /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.webp$/.test(key));
-    keys.set(key, { limit: thumb ? 524288 : 4194304, edge: thumb ? 360 : cover ? 1000 : 2000 });
+    keys.set(key, { limit: thumb ? 524288 : 4194304, edge: thumb ? 360 : 2000 });
   }
   for (const row of db
-    .prepare("SELECT image_type,r2_key,thumb_r2_key FROM item_images ORDER BY id")
+    .prepare("SELECT r2_key,thumb_r2_key FROM item_images ORDER BY id")
     .all()) {
     check(
       /^item-images\/v1\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/full\.webp$/.test(row.r2_key),
     );
     check(row.thumb_r2_key === row.r2_key.replace("full.webp", "thumb.webp"));
-    add(row.r2_key, false, row.image_type === "cover");
+    add(row.r2_key, false);
     add(row.thumb_r2_key, true);
   }
   for (const row of db

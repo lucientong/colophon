@@ -57,7 +57,7 @@ test("loans, gifts, sales and repurchases preserve private history and current c
   await click("清除搜索");
   await click("扫码");
   await field("扫描或输入条码").fill(code);
-  await click("加入");
+  await click("查询");
   await page
     .locator(".scanner")
     .getByText(/赠给小屿/)

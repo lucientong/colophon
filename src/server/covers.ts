@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { record } from "../shared/media.ts";
-import { failureStatus, fetchCatalog, isbn13, vinylCode } from "./lookup-source.ts";
+import { failureStatus, fetchCatalog, isbn13, plain, vinylCode } from "./lookup-source.ts";
 import { isbnValues, vinylFormats } from "./wikidata.ts";
 
 export const covers = new Hono();
@@ -9,6 +9,29 @@ type Medium = "book" | "vinyl" | "cd";
 const agent = { "User-Agent": "Colophon/0.1 ( https://colophon.dkbirdo.com )" };
 const root = "https://commons.wikimedia.org/w/api.php?";
 const limit = 3 * 1024 * 1024;
+
+// An Open Library cover is a link for checking the edition, never an import.
+// Do not use a work's fallback image or accept an arbitrary thumbnail URL.
+async function reference(code: string) {
+  const key = `ISBN:${code}`;
+  const data = await fetchCatalog(
+    `https://openlibrary.org/api/books?bibkeys=${key}&jscmd=data&format=json`,
+    { ...agent, Accept: "application/json" },
+    { limit: 256 * 1024 },
+  );
+  if (!record(data) || "error" in data) throw Error();
+  const book = data[key];
+  if (!record(book) || !record(book.identifiers) || !record(book.cover)) return;
+  const { isbn_10, isbn_13 } = book.identifiers;
+  const ids = [isbn_10, isbn_13].filter((v) => v !== undefined).flat();
+  if (!ids.length || ids.some((v) => isbn13(v) !== code)) return;
+  const title = plain(book.title, 300);
+  const medium = book.cover.medium;
+  const id =
+    typeof medium === "string" &&
+    medium.match(/^https:\/\/covers\.openlibrary\.org\/b\/id\/([1-9]\d{0,11})-M\.jpg$/)?.[1];
+  if (title && id) return { status: "reference", code, id, title };
+}
 
 function query(code: string, medium: Medium) {
   const values =
@@ -198,7 +221,12 @@ covers.post(
       : null;
     if (
       !record(data) ||
-      Object.keys(data).length !== 2 ||
+      (Object.keys(data).length !== 2 &&
+        !(
+          Object.keys(data).length === 3 &&
+          data.medium === "book" &&
+          data.reference === "openlibrary"
+        )) ||
       typeof data.code !== "string" ||
       !/^\d{13}$/.test(data.code) ||
       !(data.medium === "book" || data.medium === "cd" || data.medium === "vinyl") ||
@@ -206,6 +234,8 @@ covers.post(
     )
       return c.json({ error: "invalid_input" }, 400);
     try {
+      if (data.reference === "openlibrary")
+        return c.json((await reference(data.code)) ?? { status: "missing" });
       const found = await match(data.code, data.medium);
       if (!found) return c.json({ status: "missing" });
       const image = await licensed(found.title);
