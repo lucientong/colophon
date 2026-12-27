@@ -191,7 +191,10 @@ const editable = `(${simpleSignature} AND NOT EXISTS (
 ))`;
 const hasImages = "EXISTS (SELECT 1 FROM item_images p WHERE p.item_id = i.id)";
 const inscriptionColumn = `(SELECT json_group_array(s.inscription) FROM signatures s
-  WHERE s.item_id=i.id AND s.inscription IS NOT NULL AND trim(s.inscription) <> '') AS inscriptions_json,`;
+  WHERE s.item_id=i.id AND s.inscription IS NOT NULL AND trim(s.inscription) <> '') AS inscriptions_json,
+  (SELECT p.id FROM item_images p WHERE i.media_type='book' AND p.item_id=i.id AND p.image_type='spine'
+    AND NOT EXISTS(SELECT 1 FROM signatures WHERE image_id=p.id)
+    ORDER BY p.sort_order,p.rowid LIMIT 1) AS spine_id,`;
 
 function select(index = false, forExport = false) {
   return `SELECT i.id, i.media_type, i.visibility, i.revision, i.title, i.original_title,
@@ -236,6 +239,7 @@ function book(row: unknown): Book {
     has_images,
     alias_text,
     inscriptions_json,
+    spine_id,
     ...fields
   } = row as Row;
   const privateData = JSON.parse(archive);
@@ -248,6 +252,7 @@ function book(row: unknown): Book {
     ...readState(privateData),
     ...(metadata && Object.keys(metadata).length ? { metadata } : {}),
     ...(tags.length ? { tags } : {}),
+    ...(spine_id ? { spine_id } : {}),
     ...(has_images ? { has_images: true } : {}),
     ...(alias_text && { aliases: alias_text }),
     ...(inscriptions.length > 0 && { inscriptions }),

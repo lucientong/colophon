@@ -7,6 +7,7 @@ import type {
   LookupResult,
   LookupSource,
 } from "../shared/lookup.ts";
+import { rankBooks } from "../shared/lookup.ts";
 import { type RecordFormat, record, validArtistId } from "../shared/media.ts";
 import type { AccessEnv } from "./access.ts";
 import { catalogNumber, queryDiscogs, queryDiscogsCatalog } from "./discogs.ts";
@@ -235,7 +236,8 @@ async function multiLookup(
     }),
   );
   const attempts = results.map((row) => row.attempt);
-  const choices = results.flatMap((row) => row.choices);
+  const rows = results.flatMap((row) => row.choices);
+  const choices = media === "book" ? rankBooks(rows) : rows;
   const candidate = choices[0];
   if (!candidate?.source) return { candidate: null, attempts };
   const source = candidate.source;

@@ -31,6 +31,7 @@ test("album and camera decode light-on-dark labels locally and discard late read
     return route.abort();
   });
   await page.goto(`${origin}/admin/scan`);
+  await page.locator(".scan-mode select").selectOption("");
   const button = (name) => page.getByRole("button", { name, exact: true });
   const choose = async (name) => {
     const picker = page.waitForEvent("filechooser");

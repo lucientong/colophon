@@ -77,6 +77,20 @@
   align-items: center;
   justify-content: space-between;
 }
+.owner-spine {
+  position: relative;
+}
+.owner-spine > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: calc(100% - 34px);
+  object-fit: cover;
+  border-radius: 4px 4px 0 0;
+}
+.owner-spine:has(> img) strong {
+  visibility: hidden;
+}
 .owner-rack li:nth-child(4n + 2) .owner-spine {
   background-color: #85463a;
 }

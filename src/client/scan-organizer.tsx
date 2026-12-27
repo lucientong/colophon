@@ -190,7 +190,7 @@ export function ScanOrganizer({ open, sync, session, onExpire, recover, disabled
               ? sync.writing || sync.dirty
                 ? "正在暂存，请暂留此页…"
                 : "已同步 · 可在其他设备恢复待整理批次。"
-              : "切到后台、刷新或退出会清空待核对队列。"}
+              : "切换应用可保留清单 5 分钟，刷新会清空。"}
         </p>
       )}
     </>

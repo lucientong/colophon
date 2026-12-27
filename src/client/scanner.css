@@ -288,3 +288,49 @@
   padding-inline: 0;
   color: var(--accent);
 }
+.scanner .scan-disclosure {
+  font-size: 13px;
+  margin: 0 0 0.7rem;
+  line-height: 1.5;
+}
+.scan-recommend {
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  margin: 0.35rem 0 0.6rem;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.scan-recommend b {
+  font: 600 21px / 1.4 var(--serif);
+}
+.scan-recommend small {
+  display: block;
+  color: var(--soft);
+}
+.book-editor.scanner .scan-recommend button.primary {
+  width: 100%;
+  margin-top: 0.65rem;
+}
+.scanner .scan-settings > summary,
+.scanner .scan-disclosure summary {
+  color: var(--soft);
+  cursor: pointer;
+  padding: 0.4rem 0;
+}
+.scanner .scan-settings > summary {
+  font-size: 14px;
+  line-height: 1.55;
+}
+.scanner .scan-settings[open] > summary {
+  color: var(--accent);
+}
+.scanner [role="status"]:empty {
+  margin: 0;
+}
+
+/* Keep the camera preview and the newest result together on phones. */
+.scanner[data-viewfinder] form,
+.scanner[data-viewfinder] .clue-entry {
+  display: none;
+}

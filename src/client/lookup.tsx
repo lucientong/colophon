@@ -6,6 +6,7 @@ import { barcode } from "./barcodes.ts";
 import type { Session } from "./books.ts";
 import { JapanVinyl } from "./japan-vinyl.tsx";
 import { type Completion, fieldName } from "./lookup-fields.tsx";
+import { mergeRetry } from "./scan-review.ts";
 import { SearchEntry } from "./search-entry.tsx";
 
 export { networks };
@@ -338,6 +339,73 @@ function CatalogLookup({
   );
 }
 
+function BookChoices({
+  completion,
+  disabled,
+  apply,
+}: {
+  completion: Completion;
+  disabled: boolean;
+  apply: (form: HTMLFormElement, row: NonNullable<Completion["recommendation"]>) => void;
+}) {
+  const { recommendation, rows, applied } = completion;
+  if (!recommendation || !rows?.length) return null;
+  const choices = [recommendation, ...rows.filter((row) => row !== recommendation)];
+  const buttons = choices.map((row, index) => {
+    const active =
+      applied.title?.sources.includes(row.source) &&
+      applied.title.value === row.title &&
+      applied.title.weak === !!row.weak;
+    return (
+      <button
+        key={JSON.stringify([row, index])}
+        type="button"
+        disabled={disabled}
+        data-active={!!active}
+        onClick={(event) => {
+          const form = event.currentTarget.form;
+          if (form) apply(form, row);
+        }}
+      >
+        <strong>{row.title}</strong>
+        <span>
+          {[row.creator, row.publisher_or_label, row.release_year].filter(Boolean).join(" · ")}
+        </span>
+        <span className="choice-action">
+          {active ? "已选" : row.weak ? "未返回 ISBN · 核对后采用" : "采用"} {row.source}
+        </span>
+      </button>
+    );
+  });
+  const selected =
+    applied.title &&
+    !completion.saved &&
+    rows.some(
+      (row) => row.title === applied.title?.value && applied.title.sources.includes(row.source),
+    );
+  if (selected && buttons.length === 1) return null;
+  const content = (
+    <section className="lookup-books">
+      <p>点选整份资料，保留手填内容{completion.saved && "，替换已存字段前会确认"}</p>
+      {buttons.slice(0, 3)}
+      {buttons.length > 3 && (
+        <details>
+          <summary>其他书目（{buttons.length - 3}）</summary>
+          {buttons.slice(3)}
+        </details>
+      )}
+    </section>
+  );
+  return selected ? (
+    <details className="lookup-switch">
+      <summary>更换书目来源 · 保留手填内容</summary>
+      {content}
+    </details>
+  ) : (
+    content
+  );
+}
+
 export function Lookup({
   recordFormat,
   isbn,
@@ -360,16 +428,19 @@ export function Lookup({
   const vinyl = media === "vinyl";
   const borrowed = vinyl && Object.values(applied).some((field) => field.weak);
   const [multi, setMulti] = useState(false);
-  const [google, setGoogle] = useState(false);
+  const [bookSelection, setBookSelection] = useState<LookupSource[]>(["Open Library"]);
+  const bookProviders = session.googleBooks ? networks.booksGoogle : networks.books;
+  const selected = bookProviders.filter((source) => bookSelection.includes(source));
   const mode: Mode = vinyl
     ? multi
       ? "records"
       : "vinyl"
-    : google
+    : selected.includes("Google Books")
       ? "booksGoogle"
-      : multi
+      : selected.includes("Wikidata")
         ? "books"
         : "book";
+  const providers = vinyl ? sourcesFor(mode, session, recordFormat) : selected;
   const [message, setMessage] = useState("");
   const [hideQuery, setHideQuery] = useState(!!rows?.length);
   const [loading, setLoading] = useState(false);
@@ -390,7 +461,8 @@ export function Lookup({
   }
 
   async function lookup(form: HTMLFormElement | null) {
-    if (!form || loading || disabled || borrowed || session.signal.aborted) return;
+    if (!form || loading || disabled || borrowed || !providers.length || session.signal.aborted)
+      return;
     if (!matches(form)) return setMessage("条码已更改，请重新扫码查询。");
     const controller = new AbortController();
     request.current = controller;
@@ -403,14 +475,18 @@ export function Lookup({
         session,
         controller.signal,
         onExpire,
-        undefined,
+        vinyl || mode === "book" ? undefined : selected,
         recordFormat,
       );
       if (controller.signal.aborted || session.signal.aborted) return;
       if (!matches(form)) return setMessage("条码已更改，未填入资料。");
-      const added = latest.current(form, next);
+      if (mode === "book" && !next.attempts)
+        next.attempts = [
+          { source: "Open Library", status: next.candidate ? "matched" : "missing" },
+        ];
+      const added = latest.current(form, vinyl ? next : mergeRetry(result, next));
       if ("source" in next) {
-        if (!added) setMessage("已保留现有填写，请核对候选资料。");
+        if (!added && !completion.saved) setMessage("已保留现有填写，请核对候选资料。");
       } else
         setMessage(
           next.attempts?.some((a) => a.status !== "missing")
@@ -435,12 +511,12 @@ export function Lookup({
       {canQuery && !borrowed && !hideQuery && (
         <div className="lookup-query">
           <p>
-            查询会将{vinyl ? "条码" : " ISBN"} {isbn} 发送给{" "}
-            {sourcesFor(mode, session, recordFormat).join("、")}
-            ，仅填入空白项。
+            {providers.length
+              ? `查询会将${vinyl ? "条码" : " ISBN"} ${isbn} 发送给 ${providers.join("、")}，${completion.saved ? "仅预览候选书目" : "仅填入空白项"}。`
+              : "请至少选择一个书目来源。"}
           </p>
           <div className="lookup-actions">
-            {(recordFormat !== "cd" || session.discogs) && (
+            {vinyl && (recordFormat !== "cd" || session.discogs) && (
               <label className="media-check">
                 <input
                   type="checkbox"
@@ -448,32 +524,14 @@ export function Lookup({
                   disabled={loading || disabled}
                   onChange={(e) => {
                     setMulti(e.target.checked);
-                    if (!e.target.checked) setGoogle(false);
                   }}
                 />
-                同时查{" "}
-                {sourcesFor(vinyl ? "records" : "books", session, recordFormat)
-                  .slice(1)
-                  .join("、")}
-              </label>
-            )}
-            {!vinyl && session.googleBooks && (
-              <label className="media-check">
-                <input
-                  type="checkbox"
-                  checked={google}
-                  disabled={loading || disabled}
-                  onChange={(e) => {
-                    setGoogle(e.target.checked);
-                    if (e.target.checked) setMulti(true);
-                  }}
-                />
-                加查 Google Books
+                同时查 {sourcesFor("records", session, recordFormat).slice(1).join("、")}
               </label>
             )}
             <button
               type="button"
-              disabled={loading || disabled}
+              disabled={loading || disabled || !providers.length}
               onClick={(e) => void lookup(e.currentTarget.form)}
             >
               {loading
@@ -484,10 +542,33 @@ export function Lookup({
                     : "查询黑胶"
                   : "查询书目"}
             </button>
+            {!vinyl && (
+              <details className="lookup-providers">
+                <summary>选择书目来源</summary>
+                {bookProviders.map((source) => (
+                  <label key={source} className="media-check">
+                    <input
+                      type="checkbox"
+                      checked={bookSelection.includes(source)}
+                      disabled={loading || disabled}
+                      onChange={(event) => {
+                        event.stopPropagation();
+                        setBookSelection(
+                          event.currentTarget.checked
+                            ? [...bookSelection, source]
+                            : bookSelection.filter((s) => s !== source),
+                        );
+                      }}
+                    />
+                    {source}
+                  </label>
+                ))}
+              </details>
+            )}
           </div>
-          <p role="status">{message}</p>
         </div>
       )}
+      {message && <p role="status">{message}</p>}
       {vinyl && !session.discogs && <DiscogsLink recordFormat={recordFormat} code={isbn} />}
       {vinyl && session.discogs && (
         <CatalogLookup
@@ -501,12 +582,25 @@ export function Lookup({
       {vinyl && recordFormat !== "cd" && isbn && (
         <JapanVinyl key={isbn} code={isbn} completion={completion} disabled={disabled || loading} />
       )}
+      {media === "book" && (
+        <BookChoices
+          completion={completion}
+          disabled={loading || disabled}
+          apply={(form, row) => {
+            if (!matches(form)) return setMessage("条码已更改，未填入资料。");
+            setMessage(completion.adoptBook(form, row) ?? "");
+          }}
+        />
+      )}
       {result?.guidance && <SearchEntry result={result} />}
       {count > 0 && (
         <div className="lookup-applied">
           <span role="status">
             来源 · {[...new Set(Object.values(applied).flatMap((item) => item.sources))].join("、")}{" "}
             · 已补全 {count} 项
+            {media === "book" &&
+              Object.values(applied).some((field) => field.weak) &&
+              " · 来源未返回 ISBN，请核对版本"}
           </span>
           <button
             type="button"
@@ -557,19 +651,13 @@ export function Lookup({
       )}
       {(!!rows?.length || report) && (
         <details className="lookup-sources">
-          <summary>查看原始来源</summary>
+          <summary>查看原始来源与站外链接 ↗</summary>
           {report && <p>{report}</p>}
           {rows?.map((row) => {
             const url = sourceLink(row.source, row.sourceUrl, isbn);
             return (
               <div key={JSON.stringify(row)}>
-                {url ? (
-                  <a href={url} target="_blank" rel="noreferrer noopener">
-                    {row.source} ↗
-                  </a>
-                ) : (
-                  row.source
-                )}
+                {row.source}
                 {row.weak && " · 未返回对应条码"}
                 <p>
                   {[
@@ -583,6 +671,11 @@ export function Lookup({
                     .filter(Boolean)
                     .join(" · ")}
                 </p>
+                {url && (
+                  <a href={url} target="_blank" rel="noreferrer noopener">
+                    在 {row.source} 打开原页 ↗
+                  </a>
+                )}
               </div>
             );
           })}

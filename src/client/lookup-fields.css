@@ -21,6 +21,43 @@
 .book-editor .lookup-badge[data-weak="true"] {
   color: light-dark(#8b5608, #ffcc7a);
 }
+.lookup-providers summary,
+.lookup-switch summary,
+.lookup-books summary {
+  padding-block: 0.75rem;
+  color: var(--soft);
+  font-size: 14px;
+  cursor: pointer;
+}
+.lookup-providers label {
+  min-height: 44px;
+}
+.lookup-books {
+  margin-block: 0.75rem;
+}
+.lookup-books button {
+  display: grid;
+  gap: 0.2rem;
+  width: 100%;
+  margin-top: 0.4rem;
+  padding: 0.55rem 0.7rem;
+  text-align: left;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  color: var(--ink);
+}
+.lookup-books button:where([data-active="true"]) {
+  border-color: var(--accent);
+}
+.lookup-books span {
+  font-size: 14px;
+  color: var(--soft);
+}
+.lookup-books .choice-action {
+  color: var(--accent);
+}
 .edition-hints {
   gap: 0.2rem;
   margin-top: 0.3rem;
@@ -56,6 +93,8 @@
 }
 .lookup-sources a {
   color: var(--accent);
+  display: inline-block;
+  padding-block: 0.75rem;
 }
 .book-editor .lookup-badge {
   color: light-dark(#21654a, #9fdbb3);

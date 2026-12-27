@@ -135,3 +135,17 @@ test("wrong key, mixed snapshots, corrupt and truncated records leave no restore
   writeFileSync(path("vault/sql"), readFileSync(path("new/sql")));
   fails();
 });
+
+test("a former detail retained as a cover can still be packed and restored", (t) => {
+  const { path, cli } = fixture(t);
+  writeFileSync(
+    path("source/catalog.sql"),
+    sql.replace("'signature',1", "'cover',1").replace("'guest',1,'p'", "'guest',1,NULL"),
+  );
+  const full = Buffer.from(pixel);
+  full.writeUInt16LE(2000, 26);
+  writeFileSync(path(`source/objects/${prefix}/full.webp`), full);
+  assert.equal(cli("pack", "key", "source", "vault").status, 0);
+  assert.equal(cli("restore", "key", "vault", "out").status, 0);
+  assert.deepEqual(readFileSync(path(`out/objects/${prefix}/full.webp`)), full);
+});

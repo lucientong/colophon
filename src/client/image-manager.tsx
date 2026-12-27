@@ -3,18 +3,28 @@ import type { Book } from "../shared/books.ts";
 import {
   type ImageList,
   type ImageType,
+  imageNames,
   imageTypes,
   type PrivateImage,
+  singleImage,
 } from "../shared/private-images.ts";
 import type { Session } from "./books.ts";
 import { CoverLookup, Credit, imageNote, withCredit } from "./cover-lookup.tsx";
 import { checkImages, ImageError, imageForm, imageUrl, requestImages } from "./private-images.ts";
 import "./image-manager.css";
 
-const names = { cover: "封面", spine: "侧脊", signature: "亲签", obi: "侧标", detail: "实拍" };
-type Access = { session: Session; item: string; onExpire: () => void };
+const otherNames = { ...imageNames, spine: "侧脊" };
+const bookRoles = imageTypes.filter((type) => type !== "obi");
+const otherRoles = imageTypes.filter((type) => type !== "title_page");
+function suggested(images: PrivateImage[], book: boolean) {
+  return (
+    imageTypes.find(
+      (type) => singleImage(type, book) && !images.some((p) => p.image_type === type),
+    ) ?? "detail"
+  );
+}
+type Access = { book: Book; session: Session; item: string; onExpire: () => void };
 type Props = Access & {
-  book: Book;
   books?: Book[];
   revision: number;
   title: string;
@@ -29,7 +39,7 @@ type Props = Access & {
 };
 
 function Photo({
-  access: { session, item, onExpire },
+  access: { session, item, onExpire, book },
   image,
   size,
 }: {
@@ -40,6 +50,7 @@ function Photo({
   const [src, setSrc] = useState("");
   const [failed, setFailed] = useState(false);
 
+  const names = book.media_type === "book" ? imageNames : otherNames;
   const id = image.id;
   useEffect(() => {
     if (failed) return;
@@ -87,6 +98,7 @@ export function Gallery({
   const dialog = useRef<HTMLDialogElement>(null);
   const [index, setIndex] = useState(start);
   const [zoom, setZoom] = useState(1);
+  const names = access.book.media_type === "book" ? imageNames : otherNames;
   const image = images[index];
   useEffect(() => {
     const modal = dialog.current;
@@ -171,6 +183,11 @@ export function ImageManager(props: Props) {
   const pending = useRef<AbortController | null>(null);
   const feedback = useRef<HTMLParagraphElement>(null);
   const back = useRef<HTMLButtonElement>(null);
+  const book = props.book.media_type === "book";
+  const names = book ? imageNames : otherNames;
+  const roles: readonly ImageType[] = book ? bookRoles : otherRoles;
+  const occupied = (role: ImageType, current?: PrivateImage) =>
+    singleImage(role, book) && images?.some((p) => p.id !== current?.id && p.image_type === role);
   const hasCover = images?.some((image) => image.image_type === "cover");
 
   useEffect(() => {
@@ -183,7 +200,7 @@ export function ImageManager(props: Props) {
       .then((data) => {
         if (signal.aborted) return;
         const list = checkImages(data, initial).images;
-        setType(list.some((image) => image.image_type === "cover") ? "detail" : "cover");
+        setType(suggested(list, book));
         setImages(list);
       })
       .catch(() => {
@@ -193,13 +210,17 @@ export function ImageManager(props: Props) {
         }
       });
     return () => controller.abort();
-  }, [item, session, onExpire, initial, setStale]);
+  }, [item, session, onExpire, initial, setStale, book]);
 
-  async function write(files: File[], target?: PrivateImage, credit?: string) {
+  async function write(files: File[], target?: PrivateImage, credit?: string, role?: ImageType) {
     const controller = pending.current;
     if (!controller || !images || busy || stale || (target && onReviewGrants)) return;
     const signal = AbortSignal.any([controller.signal, session.signal]);
-    if (!files.length && (!target || !window.confirm(`永久删除这张${names[target.image_type]}？`)))
+    if (
+      !role &&
+      !files.length &&
+      (!target || !window.confirm(`永久删除这张${names[target.image_type]}？`))
+    )
       return;
     if (
       files.length &&
@@ -217,30 +238,36 @@ export function ImageManager(props: Props) {
       do {
         const file = files[saved];
         const version = revision + saved;
-        setStatus(file ? `正在处理第 ${saved + 1} / ${files.length} 张…` : "正在删除…");
+        setStatus(
+          file
+            ? `正在处理第 ${saved + 1} / ${files.length} 张…`
+            : role
+              ? "正在更改用途…"
+              : "正在删除…",
+        );
         signal.throwIfAborted();
         const operation = file
           ? await imageForm(file, target?.image_type ?? type, version, description, target?.id)
-          : { id: target?.id ?? "", revision: version };
+          : { id: target?.id ?? "", revision: version, ...(role && { image_type: role }) };
         const response = await requestImages(session, item, signal, onExpire, operation);
         const list = checkImages(await response.json(), version + 1);
         signal.throwIfAborted();
         if (target && file) setReplaced((old) => ({ ...old, [target.id]: list.revision }));
         setImages(list.images);
         onChange(list);
+        if (!file || (!target && singleImage(type, book))) setType(suggested(list.images, book));
         saved++;
       } while (saved < files.length);
-      if (!target) {
-        setCaption("");
-        if (type === "cover") setType("detail");
-      }
-      if (!files.length && target?.image_type === "cover") setType("cover");
+      if (!target) setCaption("");
+
       setStatus(
-        !files.length
-          ? "图片已删除"
-          : target
-            ? "图片已替换"
-            : `已保存 ${saved} 张${onReviewGrants ? "私密" : ""}图片`,
+        role
+          ? `已改为${names[role]}`
+          : !files.length
+            ? "图片已删除"
+            : target
+              ? "图片已替换"
+              : `已保存 ${saved} 张${onReviewGrants ? "私密" : ""}图片`,
       );
     } catch (reason) {
       if (signal.aborted) return;
@@ -257,10 +284,16 @@ export function ImageManager(props: Props) {
   }
 
   function picker(target?: PrivateImage) {
-    const single = !!target || type === "cover";
+    const single = !!target || singleImage(type, book);
     return (
       <label className="photo-choice">
-        {target ? "换图" : single ? "选择并上传" : "选择并上传（可多选）"}
+        {target
+          ? "换图"
+          : book
+            ? `上传${names[type]}${single ? "" : "（可多选）"}`
+            : single
+              ? "选择并上传"
+              : "选择并上传（可多选）"}
         <input
           type="file"
           accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
@@ -286,31 +319,50 @@ export function ImageManager(props: Props) {
       <div className="editor-content">
         <strong>《{props.title}》</strong>
         {onReviewGrants && (
-          <p>新增图片仅自己可见，已有公开内容不变。换图或删除需先将藏品转为私密。</p>
+          <p>新增图片仅自己可见。改用途、换图或删除，请点「返回藏品」再选「转为私密」。</p>
         )}
         <p>{!onReviewGrants && "图片仅自己可见。"}只上传压缩图和缩略图，请自行保存原件。</p>
         <fieldset disabled={busy || stale || !images}>
-          <div className="book-pair">
+          {book ? (
+            <div>
+              <div className="photo-roles">
+                {roles.map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={type === key}
+                    disabled={occupied(key)}
+                    onClick={() => setType(key)}
+                  >
+                    {names[key]}
+                    {occupied(key) && <small>已设</small>}
+                  </button>
+                ))}
+              </div>
+              <p>
+                书脊显示在书架上，扉页在翻开书时显示。
+                {!onReviewGrants && "点照片下方的用途即可修改。"}
+              </p>
+            </div>
+          ) : (
             <label>
               图片类型
               <select value={type} onChange={(event) => setType(event.target.value as ImageType)}>
-                {imageTypes.map((key) => (
-                  <option value={key} key={key} disabled={key === "cover" && hasCover}>
+                {roles.map((key) => (
+                  <option value={key} key={key} disabled={occupied(key)}>
                     {names[key]}
                   </option>
                 ))}
               </select>
             </label>
-            <label>
-              说明（选填）
-              <input
-                placeholder="应用于本批图片"
-                value={caption}
-                maxLength={500}
-                onChange={(event) => setCaption(event.target.value)}
-              />
-            </label>
-          </div>
+          )}
+          <input
+            aria-label="说明（选填）"
+            placeholder="图片说明（选填）"
+            value={caption}
+            maxLength={500}
+            onChange={(event) => setCaption(event.target.value)}
+          />
           {type === "signature" && (
             <p>
               {onReviewGrants
@@ -346,22 +398,42 @@ export function ImageManager(props: Props) {
                   onClick={() => setActive(index)}
                 />
               </div>
-              <p>
-                {names[image.image_type]}
-                {image.caption && (
-                  <>
-                    {" "}
-                    · <Credit caption={image.caption} />
-                  </>
-                )}
-              </p>
+              {onReviewGrants || image.linked ? (
+                <p>
+                  {names[image.image_type]}
+                  {image.linked && " · 已关联签名档案"}
+                </p>
+              ) : (
+                <select
+                  aria-label={`第 ${index + 1} 张图片用途`}
+                  value={image.image_type}
+                  disabled={busy || stale}
+                  onChange={(event) =>
+                    void write([], image, undefined, event.target.value as ImageType)
+                  }
+                >
+                  {imageTypes
+                    .filter((key) => roles.includes(key) || key === image.image_type)
+                    .map((key) => (
+                      <option key={key} value={key} disabled={occupied(key, image)}>
+                        {names[key]}
+                        {occupied(key, image) && "（已设）"}
+                      </option>
+                    ))}
+                </select>
+              )}
+              {image.caption && (
+                <p>
+                  <Credit caption={image.caption} />
+                </p>
+              )}
               {!onReviewGrants && (
                 <div className="photo-controls">
                   {picker(image)}
                   <button
                     type="button"
                     className="danger"
-                    disabled={busy || stale}
+                    disabled={busy || stale || image.linked}
                     onClick={() => void write([], image)}
                   >
                     删除

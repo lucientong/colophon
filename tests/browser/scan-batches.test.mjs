@@ -54,6 +54,18 @@ test("owner opts into private scan recovery, verifies defaults and retries witho
   await field("默认标签").fill("自然，散文");
   await click("开启自动暂存");
   await synced();
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.getByText("正在验证身份…").waitFor();
+  await page.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await synced();
+  await page.getByText(/未重复发送/).waitFor();
+  assert.equal(await page.getByText("仅此会话可见").count(), 0);
   const first = latest();
   assert.ok(!JSON.stringify(first).includes("仅此会话可见"));
   assert.equal(first.entries[0].value, code);

@@ -1,5 +1,12 @@
 import type { BookInput } from "../shared/books.ts";
-import type { LookupCandidate, LookupResult, LookupSource } from "../shared/lookup.ts";
+import {
+  bookFields,
+  type LookupCandidate,
+  type LookupResult,
+  type LookupSource,
+  possibleRomanization,
+  rankBooks,
+} from "../shared/lookup.ts";
 import type { Media } from "../shared/media.ts";
 
 export const lookupKeys = [
@@ -19,6 +26,7 @@ export type FieldOption = {
   artistId?: string;
 };
 export type Fill = Partial<Record<LookupKey, FieldOption>>;
+export type LookupRow = LookupCandidate & { source: LookupSource };
 
 export function lookupRows(result: LookupResult) {
   const rows = "choices" in result ? result.choices : result.candidate ? [result.candidate] : [];
@@ -27,13 +35,25 @@ export function lookupRows(result: LookupResult) {
       ...row,
       source: row.source ?? ("source" in result ? result.source : undefined),
     }))
-    .filter((row): row is LookupCandidate & { source: LookupSource } => !!row.source);
+    .filter((row): row is LookupRow => !!row.source);
+}
+
+// A recommendation is always one intact record. Weak evidence may be an
+// excellent transcription aid, but must not contribute even one default field.
+function recommendBook(rows: LookupRow[], exact: LookupRow[]) {
+  const [first] = rows;
+  if (!first || !exact.length) return first;
+  return (
+    rows.find(
+      (row) => row.weak && exact.every((other) => possibleRomanization(other.title, row.title)),
+    ) ?? first
+  );
 }
 
 // Only compare values for the same field. Distinct releases, weak leads and
 // physical details must never be composed into a new edition automatically.
 export function reviewLookup(media: Media, result: LookupResult) {
-  const rows = lookupRows(result).filter(({ source }) => {
+  const candidates = lookupRows(result).filter(({ source }) => {
     if (media === "book")
       return source === "Open Library" || source === "Google Books" || source === "Wikidata";
     if (media === "vinyl")
@@ -45,7 +65,9 @@ export function reviewLookup(media: Media, result: LookupResult) {
       );
     return source === "UPCitemdb";
   });
+  const rows = media === "book" ? rankBooks(candidates) : candidates;
   const exact = rows.filter((row) => !row.weak);
+  const recommendation = media === "book" ? recommendBook(rows, exact) : undefined;
   const product = media !== "book" && media !== "vinyl";
   const draft: BookInput = { media_type: media, title: "" };
   const fields = new Map<LookupKey, FieldOption[]>();
@@ -58,6 +80,24 @@ export function reviewLookup(media: Media, result: LookupResult) {
   const compatible =
     new Set(exact.map((r) => r.source)).size === exact.length &&
     lookupKeys.every((key) => distinct(key).size <= 1);
+  // Prefer an intact same-ISBN record to a probable romanization. Keep the
+  // conflict pending and never borrow absent fields from another version.
+  const original =
+    recommendation &&
+    !recommendation.weak &&
+    recommendation.creator &&
+    !ambiguous &&
+    exact.length > 1 &&
+    new Set(exact.map((row) => row.source)).size === exact.length &&
+    distinct("release_year").size <= 1 &&
+    exact.every(
+      (row) =>
+        row === recommendation ||
+        (possibleRomanization(row.title, recommendation.title) &&
+          bookFields.every((key) => !row[key] || recommendation[key])),
+    )
+      ? recommendation
+      : undefined;
   const artistIds = exact.map((row) => row.artist_id).filter((v): v is string => !!v);
   const artistConflict = artistIds.some((a) =>
     artistIds.some((b) => a !== b && a.split(":")[0] === b.split(":")[0]),
@@ -98,10 +138,11 @@ export function reviewLookup(media: Media, result: LookupResult) {
       key === "region" || key === "edition_note" || (key === "release_year" && media !== "book");
     const common =
       first &&
-      exact.every((row) => {
-        const value = String(row[key] ?? "").trim();
-        return value === first.value || (!value && compatible && !artistConflict);
-      });
+      (original ||
+        exact.every((row) => {
+          const value = String(row[key] ?? "").trim();
+          return value === first.value || (!value && compatible && !artistConflict);
+        }));
     if (
       !first ||
       physical ||
@@ -121,7 +162,7 @@ export function reviewLookup(media: Media, result: LookupResult) {
       draft.metadata = { ...draft.metadata, artist_id: first.artistId };
   }
   pending ||= !draft.title || !draft.creator;
-  return { draft, pending, batchSafe: !pending, fields, rows, fill };
+  return { draft, pending, batchSafe: !pending, fields, rows, fill, recommendation };
 }
 
 export type Review = ReturnType<typeof reviewLookup>;

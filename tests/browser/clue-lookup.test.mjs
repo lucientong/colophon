@@ -81,8 +81,9 @@ test("private clue review on a phone", async (t) => {
       await click("扫码");
       const input = field("扫描或输入条码");
       await input.fill("01765");
-      await click("加入");
+      await click("查询");
       await page.getByText(/条码格式或校验位有误/).waitFor();
+      await page.locator(".scan-settings summary").click();
       await click("拼装模型 / 积木");
       await click(entry);
       assert.equal(await clue.inputValue(), "01765");

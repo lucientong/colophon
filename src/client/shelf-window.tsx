@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { mediaLabel } from "../shared/media.ts";
 import { label } from "./exhibition.tsx";
 import type { PublicBook } from "./public-books.ts";
-import { PublicCover } from "./public-cover.tsx";
+import { PublicCover, PublicSpine } from "./public-cover.tsx";
 import { mixedShelf, rowStart, shelfLayout, shelfWindow } from "./shelf-layout.ts";
 
 const words =
@@ -226,7 +226,7 @@ export function ShelfWindow({ books, current, catalog, mixed, dialog, open }: Pr
                 }}
               >
                 {spine ? (
-                  <span data-long={Array.from(book.title).length > 7}>{book.title}</span>
+                  <PublicSpine book={book} />
                 ) : catalog ? (
                   <span className="catalog-art">
                     <PublicCover book={book} shade={slot.shade} />

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Book } from "../shared/books.ts";
+import { imageNames } from "../shared/private-images.ts";
 import type { SignatureRecord } from "../shared/signatures.ts";
 import type { Session } from "./books.ts";
 import {
@@ -24,8 +25,6 @@ type Props = {
   onSaved: (book: Book) => void;
   onRefresh: () => void;
 };
-
-const names = { cover: "封面", spine: "侧脊", signature: "亲签照", obi: "侧标", detail: "实拍" };
 
 function GrantPhoto({
   session,
@@ -93,6 +92,11 @@ function SignatureDetails({ record }: { record: SignatureRecord }) {
 
 export function GrantEditor(props: Props) {
   const { book, session, onExpire, busy, setBusy, setChanged, onBack, onSaved, onRefresh } = props;
+  const names = {
+    ...imageNames,
+    signature: "亲签照",
+    spine: book.media_type === "book" ? "书脊" : "侧脊",
+  };
   const [snapshot, setSnapshot] = useState<GrantSnapshot>();
   const [selection, setSelection] = useState<Grants>({ image_ids: [], signature_ids: [] });
   const [preview, setPreview] = useState(false);

@@ -1,0 +1,51 @@
+.cover-lookup .crop-stage {
+  position: relative;
+  margin: 24px auto;
+}
+.cover-lookup .crop-stage canvas,
+.cover-lookup .crop-stage svg {
+  display: block;
+  width: 100%;
+}
+.cover-lookup .crop-stage svg {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  pointer-events: none;
+}
+.book-editor .cover-lookup .crop-stage button {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.cover-lookup .crop-stage button::after {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 3px solid white;
+  background: var(--accent);
+  box-shadow:
+    0 0 0 1px #0008,
+    0 1px 6px #0005;
+}
+.book-editor .cover-lookup .photo-choice {
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 5px;
+}
+.cover-links {
+  display: flex;
+  align-items: center;
+  gap: 0 1rem;
+  flex-wrap: wrap;
+  line-height: 2.8;
+}

@@ -26,6 +26,7 @@
 }
 .album-tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: clamp(0.5rem, 3vw, 1.4rem);

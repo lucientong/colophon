@@ -9,7 +9,7 @@
 }
 .photo-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(125px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100px, 100%), 1fr));
   gap: 1rem 0.6rem;
   margin-top: 1rem;
 }
@@ -138,4 +138,36 @@
 .image-manager a {
   color: var(--accent);
   text-underline-offset: 3px;
+}
+.photo-roles {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+.image-manager .photo-roles button {
+  flex-direction: column;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  min-height: 48px;
+  font-size: 15px;
+}
+.image-manager .photo-roles button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--paper);
+}
+.photo-roles small {
+  font-size: 11px;
+}
+.image-manager .photo-grid .photo-controls button {
+  min-width: 44px;
+  padding-inline: 0;
+}
+.image-manager .photo-grid select {
+  margin-top: 0.4rem;
+}
+.image-manager .photo-grid > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }

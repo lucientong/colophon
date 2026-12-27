@@ -134,3 +134,45 @@ test("reject unverified licences, mismatched or foreign hosts, redirects and ove
     assert.deepEqual(await (await run()).json(), { status: "unavailable" });
   }
 });
+
+test("an Open Library reference verifies the edition and never proxies the image", async () => {
+  const body = { medium: "book", code, reference: "openlibrary" };
+  const key = `ISBN:${code}`;
+  const book = {
+    title: "潮汐手记",
+    identifiers: { isbn_10: ["0-306-40615-2"], isbn_13: [code] },
+    cover: { medium: "https://covers.openlibrary.org/b/id/1204-M.jpg" },
+  };
+  let data: unknown = book;
+  const fake = mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
+    assert.equal(url, `https://openlibrary.org/api/books?bibkeys=${key}&jscmd=data&format=json`);
+    assert.equal(options.redirect, "error");
+    assert.equal(new Headers(options.headers).get("Cookie"), null);
+    return Response.json({ [key]: data });
+  });
+  for (const invalid of [
+    { ...body, url },
+    { ...body, medium: "cd" },
+    { ...body, reference: "https://example.com" },
+  ]) {
+    assert.equal((await run(invalid)).status, 400);
+  }
+  assert.equal(fake.mock.callCount(), 0);
+  assert.deepEqual(await (await run(body)).json(), {
+    status: "reference",
+    code,
+    id: "1204",
+    title: "潮汐手记",
+  });
+  assert.equal(fake.mock.callCount(), 1);
+  for (const patch of [
+    { identifiers: {} },
+    { identifiers: { isbn_10: ["0-306-40615-2"], isbn_13: ["9780804429573"] } },
+    { cover: { medium: "https://example.org/b/id/1-M.jpg" } },
+    { cover: { medium: "https://covers.openlibrary.org/b/id/0-M.jpg" } },
+    { cover: null },
+  ]) {
+    data = { ...book, ...patch };
+    assert.deepEqual(await (await run(body)).json(), { status: "missing" });
+  }
+});

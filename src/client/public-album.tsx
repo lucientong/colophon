@@ -111,18 +111,28 @@ export function PublicAlbum({ book, cover, children, page, setPage, withdrawn }:
   const records = (book?.signatures ?? []).filter(
     (s) => s.signed_date || s.signed_location || s.image_id || s.inscription || s.story_note,
   );
-  const images = book?.images ?? [];
+  const titlePage = isBook ? book?.images?.find((p) => p.image_type === "title_page") : undefined;
+  const images = book?.images?.filter((p) => p !== titlePage) ?? [];
   // The first tab depends on signatures that may arrive after the spread opens.
-  const [selected, setTab] = useState<"edition" | "signature" | "photos">();
-  const tab = selected ?? (isBook && records.length ? "signature" : "edition");
+  const [selected, setTab] = useState<"edition" | "signature" | "photos" | "title">();
+  const tab =
+    selected ?? (titlePage ? "title" : isBook && records.length ? "signature" : "edition");
   const [index, setIndex] = useState(0);
   const [photo, setPhoto] = useState(0);
   const [zoom, setZoom] = useState<string>();
   const record = records[index],
     image = images[photo];
-  const labels = { edition: isBook ? "版本页" : "藏品", signature: "亲签扉页", photos: "照片" };
-  const tabs = (["edition", "signature", "photos"] as const).filter(
-    (key) => key === "edition" || (key === "signature" ? record : image),
+  const photoName =
+    image && (!isBook && image.image_type === "spine" ? "侧脊" : photoNames[image.image_type]);
+  const labels = {
+    title: "扉页",
+    edition: isBook ? "版本页" : "藏品",
+    signature: "亲签扉页",
+    photos: "照片",
+  };
+  const tabs = (["title", "edition", "signature", "photos"] as const).filter(
+    (key) =>
+      key === "edition" || (key === "title" ? titlePage : key === "signature" ? record : image),
   );
   const navigation = tabs.length > 1 && (
     <nav className="album-tabs" aria-label="藏品内容">
@@ -139,6 +149,16 @@ export function PublicAlbum({ book, cover, children, page, setPage, withdrawn }:
     ) : (
       <section className="title-leaf album-page">
         <h2>{book.title}</h2>
+        {tab === "title" && titlePage && (
+          <button
+            type="button"
+            className="leaf-mount"
+            aria-label="放大扉页"
+            onClick={() => setZoom(titlePage.id)}
+          >
+            <Photo key={titlePage.id} id={titlePage.id} withdrawn={withdrawn} />
+          </button>
+        )}
         {tab === "signature" && record && (
           <>
             <Pager count={records.length} index={index} setIndex={setIndex} unit="份亲签" />
@@ -155,12 +175,12 @@ export function PublicAlbum({ book, cover, children, page, setPage, withdrawn }:
             <button
               type="button"
               className="leaf-mount"
-              aria-label={`放大${photoNames[image.image_type]}照片`}
+              aria-label={`放大${photoName}照片`}
               onClick={() => setZoom(image.id)}
             >
               <Photo key={image.id} id={image.id} withdrawn={withdrawn} />
             </button>
-            <p className="album-label">{photoNames[image.image_type]}</p>
+            <p className="album-label">{photoName}</p>
           </>
         )}
       </section>

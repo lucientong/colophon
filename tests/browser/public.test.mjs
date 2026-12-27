@@ -48,7 +48,10 @@ async function openLibrary(t, width, collection = items, { motion = "reduce", de
             json: { item: { ...item, signatures: [], images: [] } },
           });
       }
-      if (pathname === "/api/public/images/sample-cutout")
+      if (
+        pathname === "/api/public/images/sample-cutout" ||
+        pathname === "/api/public/images/sample-leaf"
+      )
         return route.fulfill({ path: "src/client/lamp.webp" });
       if (pathname === "/api/public/images/sample-cover")
         return route.fulfill({ path: "src/client/wood.webp" });
@@ -550,5 +553,30 @@ test("CD and LP shells keep their relative size, art and cover action across mob
     await height(desk.page.locator('.study-volume[data-side="0"] .record-front:not([data-cd])')),
   );
   assert.deepEqual(desk.errors, []);
+  assert.deepEqual(errors, []);
+});
+
+test("a granted spine on the wall opens the granted title page, keeping the cover distinct", async (t) => {
+  const collection = items.filter((item) => item.media_type === "book").slice(0, 6);
+  collection[0] = { ...collection[0], cover_id: "sample-cover", spine_id: "sample-cutout" };
+  const { page, errors } = await openLibrary(t, 390, collection, {
+    detail: (route, item) =>
+      route.fulfill({
+        json: {
+          item: {
+            ...item,
+            signatures: [],
+            images: [
+              { id: "sample-cutout", image_type: "spine" },
+              { id: "sample-leaf", image_type: "title_page" },
+            ],
+          },
+        },
+      }),
+  });
+  await page.locator(".study-spine img").click();
+  await page.locator('[aria-label="放大扉页"] img').waitFor();
+  await page.getByRole("button", { name: "查看封面" }).click();
+  await page.locator(".public-book-photo").waitFor();
   assert.deepEqual(errors, []);
 });

@@ -1,25 +1,52 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import type { ScanBatch } from "../shared/scan-batches.ts";
 import type { Session } from "./books.ts";
+import type { ScanLock, ScanMode } from "./scan-policy.ts";
 import study from "./study.svg";
 
 const Bookshelf = lazy(() => import("./bookshelf.tsx"));
 type Status = "checking" | "expired" | "unavailable" | "leaving" | Session;
 
+// Same-tab memory only. Discard on navigation, logout, expiry or changed identity.
+// The catalogue and dialogs still unmount while hidden and the camera stops.
+export type ScanResume = {
+  proof: string;
+  batch: ScanBatch;
+  mode: ScanMode;
+  lock: ScanLock;
+  sync: boolean;
+  version?: string;
+  open: boolean;
+  until: number;
+};
+
 function useSession() {
+  const resume = useRef<ScanResume | undefined>(undefined);
   const [status, setStatus] = useState<Status>("checking");
 
   useEffect(() => {
     let pending: AbortController | undefined;
     let expiration: number | undefined;
+    let forget: number | undefined;
     function clear() {
+      resume.current = undefined;
+      pause();
+    }
+    function pause() {
       pending?.abort();
       window.clearTimeout(expiration);
       setStatus("checking");
     }
 
     async function check() {
-      clear();
-      if (document.hidden) return;
+      pause();
+      window.clearTimeout(forget);
+      if (document.hidden) {
+        forget = window.setTimeout(() => {
+          resume.current = undefined;
+        }, 300_000);
+        return;
+      }
       const controller = new AbortController();
       pending = controller;
       try {
@@ -43,6 +70,9 @@ function useSession() {
           setStatus("expired");
           return;
         }
+        const saved = resume.current;
+        if (saved && (saved.proof !== csrfToken || saved.until <= Date.now()))
+          resume.current = undefined;
         expiration = window.setTimeout(
           () => setStatus("expired"),
           Math.min(remaining, 2 ** 31 - 1),
@@ -70,16 +100,20 @@ function useSession() {
     return () => {
       pending?.abort();
       window.clearTimeout(expiration);
+      window.clearTimeout(forget);
       window.removeEventListener("pagehide", clear);
       window.removeEventListener("pageshow", restored);
       document.removeEventListener("visibilitychange", check);
     };
   }, []);
-  return [status, setStatus] as const;
+  useEffect(() => {
+    if (typeof status === "string" && status !== "checking") resume.current = undefined;
+  }, [status]);
+  return [status, setStatus, resume] as const;
 }
 
 export function Admin() {
-  const [status, setStatus] = useSession();
+  const [status, setStatus, resume] = useSession();
 
   const onExpire = useCallback(() => setStatus("expired"), [setStatus]);
 
@@ -93,7 +127,7 @@ export function Admin() {
   if (typeof status === "object") {
     return (
       <Suspense fallback={<p>正在打开书房…</p>}>
-        <Bookshelf session={status} onExpire={onExpire} signOut={signOut} />
+        <Bookshelf resume={resume} session={status} onExpire={onExpire} signOut={signOut} />
       </Suspense>
     );
   }

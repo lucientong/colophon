@@ -9,6 +9,7 @@ import { swipeStep } from "./exhibition-state.ts";
 import { Gallery } from "./image-manager.tsx";
 import { MediaDisplay } from "./media-display.tsx";
 import { checkImages, imageUrl, requestImages } from "./private-images.ts";
+import { PrivateThumbnail } from "./private-thumbnail.tsx";
 import { StudyScene } from "./study-scene.tsx";
 import { TitleLeaf } from "./title-leaf.tsx";
 import "./owner-showcase.css";
@@ -37,30 +38,6 @@ function Album({ close, children }: { close: () => void; children: ReactNode }) 
       {children}
     </dialog>
   );
-}
-
-function Thumbnail({
-  id,
-  book,
-  session,
-  onExpire,
-}: Pick<Props, "book" | "session" | "onExpire"> & { id: string }) {
-  const [url, setUrl] = useState("");
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, session.signal]);
-    requestImages(session, book.id, signal, onExpire, { id, size: "thumb" })
-      .then((r) => imageUrl(r, signal))
-      .then((src) => {
-        if (!signal.aborted) setUrl(src);
-      })
-      .catch(() => {
-        if (!signal.aborted) setFailed(true);
-      });
-    return () => controller.abort();
-  }, [id, book.id, session, onExpire]);
-  return url ? <img alt="亲签实拍" src={url} /> : failed ? "点此重试高清图" : "正在读取照片…";
 }
 
 export default function OwnerShowcase({
@@ -127,7 +104,8 @@ export default function OwnerShowcase({
   ) : (
     <Binding title={book.title} />
   );
-  const label = signed ? "翻开亲签扉页" : "翻开版本页";
+  const titlePage = isBook ? images.find((p) => p.image_type === "title_page")?.id : undefined;
+  const label = titlePage ? "翻开扉页" : signed ? "翻开亲签扉页" : "翻开版本页";
   const canOpen = isBook || signed;
   return (
     <section className="owner-showcase" aria-label="藏品展桌">
@@ -209,6 +187,7 @@ export default function OwnerShowcase({
         <Album close={() => setOpen(false)}>
           <TitleLeaf
             book={book}
+            titlePage={titlePage}
             records={records}
             cover={cover}
             onZoom={(id) => {
@@ -217,14 +196,21 @@ export default function OwnerShowcase({
               else setFailed(true);
             }}
             photo={(id) => (
-              <Thumbnail key={id} id={id} session={session} onExpire={onExpire} book={book} />
+              <PrivateThumbnail
+                key={id}
+                alt={id === titlePage ? "扉页" : "亲签实拍"}
+                id={id}
+                session={session}
+                onExpire={onExpire}
+                book={book}
+              />
             )}
           />
         </Album>
       )}
       {zoom !== undefined && (
         <Gallery
-          access={{ item: book.id, session, onExpire }}
+          access={{ book, item: book.id, session, onExpire }}
           images={images}
           start={zoom}
           close={() => setZoom(undefined)}

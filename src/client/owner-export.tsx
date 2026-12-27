@@ -12,7 +12,8 @@ import "./owner-export.css";
 
 const pictureTypes: Record<string, string> = {
   cover: "封面",
-  spine: "侧脊",
+  spine: "书脊 / 侧脊",
+  title_page: "扉页",
   signature: "亲签照",
   obi: "侧标",
   detail: "实拍",
